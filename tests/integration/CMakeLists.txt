@@ -206,6 +206,9 @@ irc_add_integration_test(test_writer_drain test_writer_drain.c)
 irc_add_integration_test(test_writer_wakeup test_writer_wakeup.c)
 # Issue #367: targeted wakeup -- one queued conn wakes exactly its owner.
 irc_add_integration_test(test_writer_targeted test_writer_targeted.c)
+# Issue #279: one kick per emission, not per member -- two conns on one
+# owner slot wake it exactly once.
+irc_add_integration_test(test_writer_coalesce test_writer_coalesce.c)
 # Issue #534: soak -- a busy node for a bounded T, then fd/RSS back near
 # baseline. Default T=30 s (IRC_SOAK_SECONDS overrides up to 600); TIMEOUT
 # 150 per the 6x rule.

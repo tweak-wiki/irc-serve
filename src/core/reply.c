@@ -319,7 +319,7 @@ static int emit_numeric_ex(server_t *s, conn_t *c, const char *code,
                            const char *const *params, int nparams,
                            int force_colon, const char *tags)
 {
-    const char *clean[IRC_MAX_PARAMS];
+    const char *clean[IRC_MAX_PARAMS] = {0};
     char arena[IRC_MAX_LINE];
     size_t used = 0u;
 

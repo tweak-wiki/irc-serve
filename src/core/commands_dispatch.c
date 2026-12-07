@@ -87,7 +87,7 @@ static void handle_tagmsg(server_t *s, conn_t *c, const message_t *m)
     char prefix[CONN_HOSTMASK_MAX];
     const char *params[1];
     const char *tags;
-    int slots[64];
+    int slots[64] = {0};
     size_t nslots = 0;
     size_t i;
     int delivered = 0;

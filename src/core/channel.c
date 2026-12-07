@@ -303,7 +303,7 @@ void chan_member_leave(server_t *s, chan_t *ch, conn_t *who, int echo_to_who,
     /* #279: queue quietly and kick once per emission, not once per member --
      * one wq_mu hold for the whole PART, duplicate owner slots once. */
     {
-        int slots[64];
+        int slots[64] = {0};
         size_t nslots = 0;
         for (size_t i = 0; i < ch->nmembers; i++) {
             /* Skip a member the loop has already retired -- see
