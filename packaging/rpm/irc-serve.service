@@ -1,0 +1,16 @@
+[Unit]
+Description=irc-serve federated IRC server
+Documentation=https://github.com/tweak-wiki/irc-serve
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=irc-serve
+EnvironmentFile=-/etc/sysconfig/irc-serve
+ExecStart=/usr/bin/irc-serve $IRC_SERVE_ARGS
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,11 +1,15 @@
-# packaging/ -- irc-serve for Debian, Arch and Homebrew
+# packaging/ -- irc-serve for Debian, Fedora, Arch and Homebrew
+
+The project publishes releases now: `v1.0.1` carries `irc-serve-<ver>-<os>-<arch>.tar.gz`
+assets (GOOS-GOARCH spellings) plus `SHA256SUMS` and build attestations. The formats
+below consume those assets where they can and build from git where they must.
 
 The Debian half of this directory **has been built**: `scripts/build-debian-package.sh`
 ran `dpkg-buildpackage` on Linux and produced a `.deb` (source and binary stages).
 The measured results live in `scripts/check-packaging.py`'s residue section, which is
 the single truth about what was measured and what still needs a packager. Issue **#48**
 stays open anyway -- one green build on one machine from one commit is not a verified
-packaging. `makepkg` and `brew` have not been run.
+packaging. `makepkg`, `rpmbuild` and `brew` have not been run.
 
 The Debian packaging lives at `packaging/debian/` and is reachable from the
 repository root as **`debian/`**, which is a committed symlink. See "The `./debian`
@@ -15,9 +19,12 @@ problem" below for why that is the layout and what it costs.
 
 | Path | What it is |
 | --- | --- |
-| `debian/` | A binary package for Debian: `control`, `rules`, `changelog`, `copyright`, `source/format`, `patches/series` |
-| `arch/PKGBUILD` | An Arch Linux package definition. Not in the AUR -- it is in the source tree. |
-| `homebrew/irc-serve.rb` | A Homebrew formula. Not in a tap -- `brew tap-new` it, see below. |
+| `debian/` | A binary package for Debian: `control`, `rules`, `changelog`, `copyright`, `source/format`, `patches/series`, plus the spec-shape files -- `irc-serve.service` (systemd unit via `dh_installsystemd`), `irc-serve.default` (installed to `/etc/default/irc-serve`, a conffile), `irc-serve.sysusers` with an `adduser` fallback in `irc-serve.postinst` |
+| `arch/PKGBUILD` | An Arch Linux package definition (source build from git). Not in the AUR -- it is in the source tree. |
+| `arch/irc-serve-bin/` | An AUR `-bin` package: installs the release tarball, no build. Submitted by a human with an AUR account -- see below. |
+| `rpm/` | A Fedora/COPR spec mirroring the deb (`%systemd_*`, `%config(noreplace)`, `%sysusers_create_compat`) plus its unit/sysusers/sysconfig sources. Built on COPR (human project) or locally with `rpmbuild`. |
+| `apt/setup.sh`, `copr/setup.sh` | Mechanical publish scripts: reprepro layout + `includedeb`, and spec-to-SRPM-to-`copr-cli build`. The hosting (APT box, COPR project) is human. |
+| `homebrew/irc-serve.rb` | A Homebrew formula building the pinned release tarball. Published to `tweak-wiki/homebrew-tap` (seeded from this file); `.github/workflows/tap-bump.yml` opens the bump PR on each release. |
 
 ## The build command for each format
 
@@ -28,19 +35,30 @@ problem" below for why that is the layout and what it costs.
 # produce. There is no `ln -s` here: `debian` is already a committed symlink.
 dpkg-buildpackage -b -us -uc
 
-# Arch: from the directory holding the PKGBUILD. NEEDS NETWORK ACCESS, because the
-# source line is a git branch rather than a tarball (the project has no releases).
+# Arch (source build): from the directory holding the PKGBUILD. NEEDS NETWORK
+# ACCESS, because the source line is a git branch rather than a tarball.
 makepkg -sfi
 
-# Homebrew: a formula in the source tree is not a tap, so make it one first.
-brew tap-new TheFirstIstari/irc-serve packaging/homebrew
-brew install --HEAD irc-serve
-brew test --HEAD irc-serve
+# Arch (-bin, for the AUR): installs the release tarball, no network build.
+# Submitted by a human with an AUR account -- the project has none yet:
+#   cd packaging/arch/irc-serve-bin
+#   makepkg --printsrcinfo > .SRCINFO   # re-run on every bump; the AUR reads this
+#   git push to aur.archlinux.org/irc-serve-bin.git (see the tracking PR body)
+makepkg -si
+
+# Fedora/RHEL (local build; COPR is the hosted path, via packaging/copr/setup.sh):
+rpmbuild -ta <release .tar.gz>   # or: spectool -g + rpmbuild -bs on packaging/rpm/
+
+# Homebrew: the formula lives in tweak-wiki/homebrew-tap, seeded from
+# packaging/homebrew/irc-serve.rb and bumped by .github/workflows/tap-bump.yml.
+brew tap tweak-wiki/tap
+brew install irc-serve
+brew test irc-serve
 ```
 
 Each command is what a maintainer of that distribution would run. The Debian one has
 been executed on Linux via `scripts/build-debian-package.sh` (see the residue section
-of `scripts/check-packaging.py`); `makepkg` and `brew` have not been run.
+of `scripts/check-packaging.py`); `makepkg`, `rpmbuild` and `brew` have not been run.
 
 ## The `./debian` problem, and the layout this tree settled on
 
@@ -109,32 +127,35 @@ symlink as the same files. A layout that is only described in this file is a lay
 that can drift while every other check stays green; this one goes red if the symlink is
 deleted, replaced by a real directory, or pointed somewhere else.
 
-## The version, and how the three formats get it
+## The version, and how the formats get it
 
 `IRC_SERVE_VERSION` in `src/core/server.h` is the project's single version
 definition. `CMakeLists.txt` parses it into `project(irc-serve VERSION ...)`, so the
 binary reports it in `002`, `004`, `PONG`, the `FEDERATE` handshake and the startup
-line. The three packaging formats then do three different things with it, because
+line. The packaging formats then do different things with it, because
 each format gives them a different tool to do it with:
 
 | Format | Mechanism | File |
 | --- | --- | --- |
 | CMake | `file(READ ...)` + `string(REGEX MATCH ...)`, at configure time | `CMakeLists.txt` |
 | Debian | a changelog is a **record**, so it is written by hand and *checked* against the header | `debian/changelog` |
-| Arch | `pkgver=$(sed -n ... src/core/server.h)`, executed by makepkg | `arch/PKGBUILD` |
-| Homebrew | cannot be derived -- see below -- so it is *checked* against the header | `homebrew/irc-serve.rb` |
+| Arch (source) | `pkgver=$(sed -n ... src/core/server.h)`, executed by makepkg | `arch/PKGBUILD` |
+| Arch (-bin), Homebrew, RPM | cannot be derived -- see below -- so they are *checked* (Homebrew) or updated by the version-bump PR | `arch/irc-serve-bin/PKGBUILD`, `homebrew/irc-serve.rb`, `rpm/irc-serve.spec` |
 
-Why Debian and Homebrew check rather than derive:
+Why Debian, Homebrew, -bin and RPM check rather than derive:
 
 * **Debian.** A changelog records what was uploaded and when. Computing one would
   destroy the only thing it is for. It has to agree with the header, which is what
   `tests/integration/test_version_truth.c` and `scripts/check-packaging.py` both
   assert.
-* **Homebrew.** A formula is Ruby evaluated by `brew`, and `version` is needed
+* **Homebrew and -bin.** A formula is Ruby evaluated by `brew`, and `version` is needed
   *before* anything is downloaded -- there is no source tree to read a header out
-  of. The formula's `test` block asserts the installed binary reports the same
+  of. A `-bin` package likewise fetches a tarball named by version, so its `pkgver`
+  is a literal the version-bump PR updates. The formula's `test` block asserts the installed binary reports the same
   version the formula claims, which is the check with teeth: it runs against what
   `brew` actually installed.
+* **RPM.** `Version:` heads the spec and names the `Source0` tarball; the
+  version-bump PR updates it with the header.
 
 ## Why `3.0 (quilt)` and not `3.0 (native)`
 
@@ -150,11 +171,10 @@ Why Debian and Homebrew check rather than derive:
   test that is currently green. The revision is load-bearing for the test suite.
 
 The cost, stated plainly: `3.0 (quilt)` is a **source** package format and it
-expects an upstream tarball beside the package (`irc-serve_0.1.0.orig.tar.gz`). This
-project has no releases, so there is no checked-in tarball; the documented `-b`
-command never looks for it, and the measured Linux run produced both the source and
-the binary stages. When a release tarball is cut, the fix is one line of
-`debian/watch` and nothing here changes.
+expects an upstream tarball beside the package (`irc-serve_1.0.1.orig.tar.gz`).
+The project publishes release tarballs now, so `uscan` with a `debian/watch` line
+can fetch it; the documented `-b` command never looks for it either way, and the
+measured Linux run produced both the source and the binary stages.
 
 What this file prevented: with no `debian/source/format` at all, `dpkg-source` assumes
 `1.0`, which is a **native** format, and the `0.1.0-1` changelog then contradicts it.
@@ -175,24 +195,29 @@ GNU Affero General Public License v3 or later, `AGPL-3.0-or-later`.
 * `LICENSE` at the repository root is the AGPL v3 text verbatim.
 * `NOTICE` says "either version 3 of the License, or (at your option) any later
   version", which is why the identifier is the SPDX *or later* form.
-* `debian/copyright`'s `License:` field, `arch/PKGBUILD`'s `license=(...)` and the
-  formula's `license "..."` all carry that one string, and
-  `scripts/check-packaging.py` asserts all three agree with each other and with
-  `LICENSE`.
+* `debian/copyright`'s `License:` field, `arch/PKGBUILD`'s and
+  `arch/irc-serve-bin/PKGBUILD`'s `license=(...)`, the formula's `license "..."`
+  and the spec's `License:` all carry that one string, and
+  `scripts/check-packaging.py` asserts the first three agree with each other and
+  with `LICENSE` (the spec and `-bin` carry it by hand and are not in the check).
 
 The Arch PKGBUILD used to say `license=('custom:Unlicensed')` under a comment
 claiming the repository had no LICENSE file. That was true when it was written and
 stopped being true when `LICENSE` landed; nothing caught it, because the packaging
 check only ever read the `pkgver` line. That is why the check now reads the license.
 
-## No transport encryption in any of these packages
+## No transport encryption in any of these packages -- except -bin
 
-All three configure with `-DWITH_TLS=OFF`, which is the source default, stated
+The source builds (Debian, Fedora, Arch PKGBUILD, Homebrew) configure with
+`-DWITH_TLS=OFF`, which is the source default, stated
 explicitly so that a change to that default becomes a diff in the packaging rather
-than a surprise in a user's build log. The consequence: **the packaged binary has no
-transport encryption**, and no packaging format below depends on OpenSSL. Turning it
+than a surprise in a user's build log. The consequence: **those packaged binaries have no
+transport encryption**, and none of those formats depends on OpenSSL. Turning it
 on is `-DWITH_TLS=ON` plus a dependency (`libssl-dev` on Debian, `openssl` on Arch,
 `depends_on "openssl"` in the formula).
+
+The exception is `arch/irc-serve-bin/`: it installs the release binary, and the
+release shape is TLS always on, so it links libssl and depends on `openssl`.
 
 ## What was verified, and how
 
@@ -202,16 +227,20 @@ The text checks below run anywhere, without any of the builders:
   `make -n` with a stub `dh` on `PATH`, and every `override_` it declares is a target
   debhelper 13 actually defines (an `override_` for a target `dh` lacks is silently
   ignored, so a typo there reads as policy and does nothing).
-* `packaging/arch/PKGBUILD`'s `pkgver` derivation **executes** and produces `1.0.0`.
+* `packaging/arch/PKGBUILD`'s `pkgver` derivation **executes** and produces the
+  header version.
   It is executed rather than read, because a BSD-vs-GNU `sed` difference produces an
   empty match rather than an error.
-* `packaging/arch/PKGBUILD` is valid shell: `bash -n` passes.
+* `packaging/arch/PKGBUILD` and `packaging/arch/irc-serve-bin/PKGBUILD` are valid
+  shell: `bash -n` passes.
 * `packaging/homebrew/irc-serve.rb` is valid Ruby: `ruby -c` reports `Syntax OK`.
 * `debian/copyright` parses as DEP-5, and `debian/source/format` is one of the two
   valid 3.0 values.
-* All three formats name the same license, and all three agree on the version.
-* The CMake flags in all three files are compared against each other, so they cannot
+* All three source formats name the same license, and all three agree on the version.
+* The CMake flags in all three source-build files are compared against each other, so they cannot
   drift apart quietly.
+* The formula pairs its `url` with a `sha256` (no invented source), and the `-bin`
+  `source`/`sha256sums` name the actual release asset.
 
 All of the above is `scripts/check-packaging.py`, which runs in `scripts/gate.sh` as
 a source-wide check. **A green run of it is not a built package.** It is the part of
@@ -229,10 +258,17 @@ single truth for those claims and is not repeated here.
 
 Stated plainly rather than left to be discovered, what nothing has measured:
 
-* **`makepkg` has not been run.** `PKGBUILD`'s `source` line is a git branch, so
+* **`makepkg` has not been run** -- neither the source PKGBUILD nor `-bin`.
+  The source `PKGBUILD`'s `source` line is a git branch, so
   `makepkg` additionally needs network access, and `arch=('aarch64')` is a claim
-  about this source compiling there rather than a measurement.
+  about this source compiling there rather than a measurement. The `-bin`
+  `.SRCINFO` is hand-written (`makepkg --printsrcinfo` needs Arch); re-run that
+  command on Arch before submitting.
 * **`brew install` and `brew test` have not been run.** The formula's `test` block is
-  verified only to be valid Ruby with the right assertions in it.
+  verified only to be valid Ruby with the right assertions in it, and
+  `.github/workflows/tap-bump.yml` has never fired -- its first run is the next
+  release.
+* **`rpmbuild` / COPR, and the APT repo, have not been run.** The spec, the
+  sysusers/unit/sysconfig files and both setup scripts are text-checked only.
 
 Issue #48 tracks the remaining Debian residual, and it stays open.

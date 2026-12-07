@@ -1,0 +1,16 @@
+#!/bin/sh
+# irc-serve postinst -- create the irc-serve system user idempotently.
+# sysusers.d first (dh_installsysusers ships the conf and its own snippet runs
+# it below at #DEBHELPER#); adduser --system where systemd-sysusers is absent.
+set -e
+
+if ! getent passwd irc-serve >/dev/null; then
+  if [ -x /usr/bin/systemd-sysusers ]; then
+    systemd-sysusers /usr/lib/sysusers.d/irc-serve.conf
+  else
+    adduser --system --disabled-password --disabled-login --home /nonexistent \
+      --no-create-home --gecos "irc-serve daemon" --group irc-serve
+  fi
+fi
+
+#DEBHELPER#
