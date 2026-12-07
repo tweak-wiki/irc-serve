@@ -1,0 +1,57 @@
+# .github/workflows/tap-bump.yml -- on every published release, open a PR in
+# tweak-wiki/homebrew-tap bumping the formula's version/url/sha256.
+#
+# Needs one human step: a fine-grained PAT with contents:read/write on
+# tweak-wiki/homebrew-tap stored as the TAP_TOKEN repo secret (GITHUB_TOKEN
+# cannot reach across repositories). Without it the job fails loudly rather
+# than pushing nowhere.
+name: Bump Homebrew tap
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Resolve version + source sha256
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF#refs/tags/}"
+          ver="${tag#v}"
+          [ -n "$ver" ] || { echo "no version in ref $GITHUB_REF" >&2; exit 1; }
+          curl -sSL -o src.tar.gz "https://github.com/${{ github.repository }}/archive/refs/tags/${tag}.tar.gz"
+          sha="$(sha256sum src.tar.gz | cut -d' ' -f1)"
+          echo "VER=$ver" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          echo "bumping tap to $ver ($sha)"
+      - name: Open tap PR
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "${TAP_TOKEN:-}" ] || { echo "TAP_TOKEN secret not set -- see tap-bump.yml header" >&2; exit 1; }
+          echo "$TAP_TOKEN" | gh auth login --with-token
+          rm -rf tap && gh repo clone tweak-wiki/homebrew-tap tap
+          cd tap
+          f=Formula/irc-serve.rb
+          [ -f "$f" ] || { echo "$f missing in tap repo" >&2; exit 1; }
+          sed -i "s/^  version \".*\"/  version \"$VER\"/" "$f"
+          sed -i "s|archive/refs/tags/v.*\.tar\.gz|archive/refs/tags/$TAG.tar.gz|" "$f"
+          sed -i "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" "$f"
+          grep -q "  version \"$VER\"" "$f" || { echo "version sed missed" >&2; exit 1; }
+          grep -q "  sha256 \"$SHA\"" "$f" || { echo "sha sed missed" >&2; exit 1; }
+          git checkout -b "bump-$VER"
+          git add "$f"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "irc-serve $VER"
+          git push -u origin "bump-$VER"
+          gh pr create --title "irc-serve $VER" \
+            --body "Release ${TAG}: version + url + sha256 from the published tag tarball."

@@ -1,0 +1,3 @@
+# irc-serve system user: sysusers.d is the mechanism, adduser the fallback
+# (see debian/irc-serve.postinst). The unit runs as this user.
+u irc-serve - "irc-serve daemon" /nonexistent /usr/sbin/nologin

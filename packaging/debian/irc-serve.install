@@ -1,0 +1,5 @@
+# Installed outside /usr/bin: the /etc/default/irc-serve arguments file, which
+# lands under /etc and is therefore a conffile automatically -- upgrades never
+# clobber operator edits. (The binary itself needs no .install line: CMake's
+# install rules honour DESTDIR and dh_auto_install picks them up.)
+irc-serve.default etc/default/irc-serve

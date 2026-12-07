@@ -1,29 +1,23 @@
-# packaging/homebrew/irc-serve.rb -- a Homebrew formula for irc-serve, from scratch.
+# packaging/homebrew/irc-serve.rb -- a Homebrew formula for irc-serve.
 #
-# HOW TO USE IT, since a formula in the source tree is not a tap:
+# HOW TO USE IT: this file is not installed from here. It is published to the
+# tap repo tweak-wiki/homebrew-tap (seeded from this file), so:
 #
-#     brew tap-new TheFirstIstari/irc-serve packaging/homebrew
-#     brew install --HEAD irc-serve
-#     brew test --HEAD irc-serve
+#     brew tap tweak-wiki/tap
+#     brew install irc-serve
 #
-# WHY `head` AND NOT `url` + `sha256`, which is what every formula in homebrew/core
-# has and what `brew audit --new --formula` will complain about. Because this project
-# has NO RELEASE: the upstream repository's release list is EMPTY, the newest tag is
-# v0.7.0-messaging and predates the current source, and the only tag whose name
-# looks like this version, v0.1.0-preserved, points at a commit from before the
-# CMake build existed. A url + sha256 pair naming any of those would be a formula
-# that installs the WRONG TREE under a plausible version, or one that fails to
-# download. An INVENTED HASH IS WORSE THAN A MISSING FIELD: it is a checkable lie,
-# and `brew install` would fail on it in a way that looks like an upstream problem.
+# On every GitHub release, .github/workflows/tap-bump.yml opens a tap PR
+# bumping the tap copy's version/url/sha256. THIS file is the source of the
+# non-versioned parts (install/test blocks); the version-bump PR that cuts a
+# release updates the version/url/sha256 here too, and
+# scripts/check-packaging.py asserts them against src/core/server.h.
 #
-# So the source is a git branch, stated as `head`, which is Homebrew's own mechanism
-# for "no release artifact" and which makes `brew install --HEAD` work today.
-#
-# THE COST, plainly: --HEAD tracks main, so an install is not reproducible, and
-# `brew install irc-serve` without --HEAD refuses with "no URL". That is the correct
-# failure -- it is the tool saying the thing this file says. Converting to a released
-# formula is three lines and no code change: tag the tree, put the tarball URL in
-# `url`, and put the value `brew fetch --force` prints in `sha256`.
+# WHY A TAGGED TARBALL AND NOT `head` ALONE: the project publishes releases
+# now (v1.0.1 carries per-platform tarballs plus SHA256SUMS and build
+# attestations), so `brew install` builds a pinned, hashed artifact. `head`
+# below is kept only for `brew install --HEAD`, which tracks main and is
+# therefore not reproducible -- that is the correct failure mode made explicit
+# rather than the default.
 class IrcServe < Formula
   desc "Federated modern-spec IRC server in C"
   homepage "https://github.com/TheFirstIstari/irc-serve"
@@ -48,6 +42,12 @@ class IrcServe < Formula
   # above instead of one sed.
   version "1.0.1"
 
+  # The v1.0.1 tag tarball, pinned by hash -- downloaded and hashed from the
+  # actual release asset, never invented. The version-bump PR updates the
+  # version, url and sha256 together (spec: Version bump).
+  url "https://github.com/tweak-wiki/irc-serve/archive/refs/tags/v1.0.1.tar.gz"
+  sha256 "32e1d81536506098fb966b3452838a1fc8fd29074e3b31dcc72d6c07aba7b6a9"
+
   # The repository's LICENSE is the AGPL v3 text verbatim and NOTICE says "either
   # version 3 of the License, or (at your option) any later version", so the
   # identifier is the SPDX "or later" form. The same string is in
@@ -55,9 +55,9 @@ class IrcServe < Formula
   # license=(); scripts/check-packaging.py asserts all three agree with LICENSE.
   license "AGPL-3.0-or-later"
 
-  # VCS sources are only ever installed with --HEAD, and Homebrew wants the commit
-  # recorded rather than a moving ref wherever it can be pinned. The branch is named
-  # rather than left to default to master, because this project's default is main.
+  # VCS fallback for --HEAD only. With `url` above, plain `brew install` builds
+  # the pinned tarball; this line exists so `brew install --HEAD` still tracks
+  # main -- unreproducibly, and on purpose.
   head "https://github.com/TheFirstIstari/irc-serve.git", branch: "main"
 
   depends_on "cmake" => :build
@@ -121,7 +121,6 @@ class IrcServe < Formula
     -DWITH_TLS=ON against OpenSSL 1.1.1 or later.
 
     Installed with --HEAD, which tracks the main branch and is therefore not
-    reproducible. This project publishes no releases yet, so there is no tagged
-    tarball for `brew install` to pin.
+    reproducible. A plain `brew install` builds the pinned release tarball.
   EOS
 end

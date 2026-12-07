@@ -53,19 +53,16 @@ depends=('glibc')
 # so it was a build dependency for nothing; cmake takes CC from the toolchain. gcc is
 # named because it is the compiler makepkg.conf points CC at on Arch.
 makedepends=('make' 'cmake>=3.20' 'gcc')
-# BRANCH, NOT A TAG, and this used to be `#tag=v${pkgver}` -- which named a tag that
-# does not exist. The repository's tags are PER PHASE and stop at v0.7.0-messaging;
-# there is no v0.1.0 tag and there is no release (the upstream repository's release
-# list is EMPTY), so a source line pointing at a tarball makes `makepkg -e` fail on
-# a package nobody can build. A branch is what this project actually has, and the
-# #branch= field keeps makepkg from silently building a stale HEAD.
+# BRANCH, NOT A TARBALL, and that is a choice rather than a limitation now. The
+# project publishes releases (v1.0.1 has a tag tarball), so a tarball source
+# line would resolve; this file keeps the git branch because it is the SOURCE
+# package -- it tracks main the way -bin tracks releases -- and the #branch=
+# field keeps makepkg from silently building a stale HEAD.
 # THE COST, WHICH IS REAL: this is a VCS source, so makepkg needs NETWORK ACCESS to
 # fetch it, and it builds whatever main is at the moment it runs rather than a
-# pinned, hashed artifact. That is the honest cost of a project with no releases,
-# and it is paid deliberately -- the alternative is a source line that names a file
-# which does not exist. When a release tarball is cut, this becomes
-# `source=("https://github.com/TheFirstIstari/irc-serve/archive/v${pkgver}.tar.gz")`
-# with a real sha256, and nothing else in this file changes.
+# pinned, hashed artifact. That is the honest cost, paid deliberately; the pinned
+# alternative is the sibling packaging/arch/irc-serve-bin/, which installs the
+# release tarball with a real sha256.
 source=("git+https://github.com/TheFirstIstari/irc-serve.git#branch=main")
 # SKIP IS CORRECT FOR A VCS SOURCE, not a placeholder. makepkg cannot hash a git
 # branch to a stable value, and 'SKIP' is how it is told not to try; the pinning that

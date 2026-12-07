@@ -1,0 +1,8 @@
+# /etc/default/irc-serve -- arguments for the irc-serve systemd unit.
+#
+# This file is a conffile: edits survive upgrades, because dpkg never clobbers
+# a conffile the operator changed. The unit runs
+#   /usr/bin/irc-serve $IRC_SERVE_ARGS
+# so everything irc-serve --help documents can go here. The default serves
+# port 6667 with no peers; add --peer lines to federate.
+IRC_SERVE_ARGS="6667"

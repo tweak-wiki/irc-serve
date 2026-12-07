@@ -1,0 +1,2 @@
+# irc-serve system user, created by %sysusers_create_compat in %pre.
+u irc-serve - "irc-serve daemon" /nonexistent /usr/sbin/nologin
