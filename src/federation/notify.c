@@ -286,7 +286,9 @@ void fed_in_saway(server_t *s, server_link_t *link,
         t.kind = FANOUT_LOCAL_CHANNEL;
         t.vclass = FANOUT_MESSAGE;
         t.chan = ch;
-        memcpy(t.name, ch->name, sizeof t.name);
+        /* The source is 64 bytes, the target 128: copy the source's size, not
+         * the target's. The target was zeroed above, so termination holds. */
+        memcpy(t.name, ch->name, sizeof ch->name);
         if (nparams == 2) {
             ap[0] = params[1];
             plain.params = ap;

@@ -915,6 +915,9 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
         char file_secret[IRC_FED_MAX_SECRET];
         volatile char *wipe;
         size_t k;
+        /* Local, never written back to opts->secret: file_secret dies at the
+         * block end, and a stored address would outlive it. */
+        const char *secret = opts->secret;
 
         if (opts->secret_file != NULL) {
             if (load_secret_file(opts->secret_file, file_secret,
@@ -925,7 +928,7 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
                 server_shutdown(srv);
                 return 1;
             }
-            opts->secret = file_secret;
+            secret = file_secret;
         } else if (opts->have_secret) {
             fprintf(stderr, "irc-serve: --secret is visible in `ps`; prefer "
                             "--secret-file\n");
@@ -933,10 +936,10 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
         if (opts->secret_file != NULL || opts->have_secret) {
             secret_source = (opts->secret_file != NULL) ? "file" : "argv_warn";
         }
-        if (opts->secret[0] != '\0') {
+        if (secret[0] != '\0') {
             secret_state = "set";
         }
-        rc = fed_open(srv, opts->secret);
+        rc = fed_open(srv, secret);
         /* fed_open() copied the secret, so the buffers it came from must not
          * outlive it -- wiped HERE, before the verdict is checked, so the
          * failure path needs no second copy of either. The file's buffer is
