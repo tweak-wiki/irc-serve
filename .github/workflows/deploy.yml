@@ -49,33 +49,19 @@ jobs:
           if-no-files-found: error
 
   deploy-staging:
-    needs: build
     if: inputs.target == 'staging'
     runs-on: [self-hosted, tweak-deploy]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: irc-serve-release
-          path: /tmp/irc-deploy
-      - name: Install staging service
+      # Retired, and failing LOUDLY on purpose: the box's
+      # irc-serve-staging.service is ExecStart=/bin/true (superseded by the
+      # fed pair), so the old steps restarted a no-op and health-checked
+      # fed-a's port -- green but meaningless. No `needs: build`: fail before
+      # spending a build, and re-run with target=fed-staging.
+      - name: Retired target
         run: |
-          set -euo pipefail
-          chmod +x /tmp/irc-deploy/irc-serve
-          sudo install -d -o root -g root -m 755 "$INSTALL_DIR"
-          sudo install -m 755 /tmp/irc-deploy/irc-serve "$INSTALL_DIR/irc-serve-staging"
-          # restart, not enable --now: --now never restarts running units, so
-          # redeploys kept serving the stale binary (#610). restart also starts
-          # an inactive unit, and the unit is already enabled at boot by the
-          # hand-install (DEPLOY.md step 0) — no enable call needed, and bare
-          # `enable` is not in the sudoers allowlist.
-          sudo systemctl restart irc-serve-staging
-          sleep 3
-          # Protocol-level, not a bare connect: a wedged binary that still
-          # listens must fail (#531).
-          ./scripts/irc-health-check.sh 127.0.0.1 "${{ env.STAGING_PORT }}"
-          sudo journalctl -u irc-serve-staging --no-pager -n 20
+          echo "target 'staging' is retired (the staging unit is a /bin/true placeholder superseded by the fed pair). Re-run with target=fed-staging."
+          exit 1
 
   deploy-stable:
     needs: build
