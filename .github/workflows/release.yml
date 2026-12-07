@@ -104,26 +104,41 @@ jobs:
 
   docker:
     name: build + push image
-    needs: build
-    # Self-hosted, not ubuntu-*: the runner pin gate (ci.yml) forbids hosted
-    # runners outside ci_macos. QEMU + buildx come from the setup actions,
-    # so the only requirement is a docker daemon, which tweak-ci has.
+    # No `needs: build`: the image builds from source, not from the matrix
+    # artifacts, so it runs in parallel instead of waiting on the slowest
+    # build cell.
+    # Plain docker CLI, no third-party actions: docker/* `uses:` lines fail
+    # this workflow at queue time (startup_failure, zero jobs materialize --
+    # bisected on the v1.0.2 release), so QEMU/buildx/login/build-push are
+    # done with the daemon directly. Only first-party actions/* below.
     runs-on: [self-hosted, tweak-ci]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Set up QEMU + buildx
+        run: |
+          set -euo pipefail
+          # binfmt for arm64 cross-builds (registers on the runner host;
+          # harmless and routine for release builders).
+          docker run --rm --privileged tonistiigi/binfmt:latest --install arm64
+          # Pinned buildx CLI plugin, checksummed: the runner daemon has no
+          # buildx plugin of its own.
+          ver="0.39.1"
+          want="903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4"
+          curl -sSfL -o /tmp/docker-buildx \
+            "https://github.com/docker/buildx/releases/download/v${ver}/buildx-v${ver}.linux-amd64"
+          echo "${want}  /tmp/docker-buildx" | sha256sum -c -
+          mkdir -p ~/.docker/cli-plugins
+          install -m 755 /tmp/docker-buildx ~/.docker/cli-plugins/docker-buildx
+          docker buildx version
+          docker buildx create --name "rel${GITHUB_RUN_ID}" --use --driver docker-container
       - name: Log in to ghcr
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | \
+            docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - name: Resolve image tags
         id: tags
         run: |
@@ -138,12 +153,20 @@ jobs:
             echo "tags=$repo:latest,$repo:$ver,$repo:${ver%.*},$repo:${ver%%.*}" >> "$GITHUB_OUTPUT"
           fi
       - name: Build + push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.tags.outputs.tags }}
+        run: |
+          set -euo pipefail
+          # Via a variable: splitting applies to expansions, so the literal
+          # would stay one word and buildx would reject the commas.
+          tags="${{ steps.tags.outputs.tags }}"
+          flags=""
+          old_ifs="$IFS"; IFS=","
+          # shellcheck disable=SC2086: unquoted for IFS splitting.
+          for t in $tags; do
+            flags="$flags -t $t"
+          done
+          IFS="$old_ifs"
+          # shellcheck disable=SC2086: $flags is intentionally word-split.
+          docker buildx build --platform linux/amd64,linux/arm64 --push $flags .
 
   publish:
     name: publish to GitHub release
@@ -156,11 +179,19 @@ jobs:
           path: /tmp/rel-assets
           merge-multiple: true
       - name: Generate SBOM (SPDX)
-        uses: anchore/sbom-action@v0
-        with:
-          path: /tmp/rel-assets/
-          format: spdx-json
-          output-file: ./sbom.spdx.json
+        run: |
+          set -euo pipefail
+          # Pinned syft, checksummed. anchore/sbom-action@v0 fails this
+          # workflow at queue time (startup_failure, zero jobs materialize),
+          # so the SBOM is produced by the tool directly, not the action.
+          ver="1.57.2"
+          want="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+          base="syft_${ver}_linux_amd64"
+          curl -sSfL -o "/tmp/${base}.tar.gz" \
+            "https://github.com/anchore/syft/releases/download/v${ver}/${base}.tar.gz"
+          echo "${want}  /tmp/${base}.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/syft-bin && tar xzf "/tmp/${base}.tar.gz" -C /tmp/syft-bin syft
+          /tmp/syft-bin/syft packages "dir:/tmp/rel-assets" -o "spdx-json=./sbom.spdx.json"
       - name: Aggregate checksums + attest
         run: |
           set -euo pipefail
