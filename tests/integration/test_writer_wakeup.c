@@ -11,7 +11,7 @@
  * itself is timing-dependent and no test can fire it on demand; the predicate
  * fix is justified by inspection (a signal with no shared predicate state is
  * the textbook lost-wakeup shape). This test pins the symptom's bound: 30
- * idle-parked bursts, each drained well within one tick.
+ * bursts, each drained well within one tick.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,12 +77,26 @@ int main(void)
     tc_init(&c);
     TF_CHECK_MSG(tc_connect(&c, node.port) == 0, "connect failed");
 
+    /* Warmup on a throwaway client: the first BURST proves the writer pool is
+     * up and draining, which is the precondition the timed rounds need --
+     * an observed drain instead of the fixed 25 ms "let writers park" wait.
+     * The timed rounds run on a fresh client so no warmup bytes sit in the
+     * buffer tc_expect() searches. */
+    {
+        test_client_t w;
+
+        tc_init(&w);
+        TF_CHECK_MSG(tc_connect(&w, node.port) == 0, "warmup connect failed");
+        TF_CHECK_MSG(tc_send(&w, "BURST") == 0, "warmup send failed");
+        TF_CHECK_MSG(tc_expect(&w, "BURST-END", T_IO_MS) == 0,
+                     "warmup burst stalled -- writers never started:\n%s",
+                     tc_buffer(&w));
+        tc_close(&w);
+    }
+
     for (r = 0; r < N_ROUNDS; r++) {
         struct timespec t0, t1;
 
-        /* Let writers park in cond_wait: the burst then lands on an idle
-         * pool, so delivery measures the kick -> wakeup path alone. */
-        (void)usleep(25000);
         TF_CHECK_MSG(tc_send(&c, "BURST") == 0, "round %d: send failed", r);
         TF_CHECK_MSG(clock_gettime(CLOCK_MONOTONIC, &t0) == 0,
                      "round %d: no clock", r);

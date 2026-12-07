@@ -87,9 +87,31 @@ int main(void)
     server_set_writer_threads(&s, NW);
     TF_CHECK_MSG(server_writers_start(&s) == 0, "pool did not start");
 
-    (void)usleep(100000);
+    /* Let writers park, then baseline the wake counters: poll until the
+     * counters settle (two equal samples a step apart) instead of a fixed
+     * sleep, so a slow machine waits out startup and a fast one does not.
+     * Atomic loads only, so the settle poll cannot collide with a drain. */
+    deadline = now_us() + (long long)DEADLINE_MS * 1000LL;
     for (i = 0; i < NW; i++) {
         before[i] = wakes(&s, i);
+    }
+    for (;;) {
+        int settled = 1;
+
+        (void)usleep(1000);
+        for (i = 0; i < NW; i++) {
+            unsigned long cur = wakes(&s, i);
+
+            if (cur != before[i]) {
+                settled = 0;
+                before[i] = cur;
+            }
+        }
+        if (settled) {
+            break;
+        }
+        TF_CHECK_MSG(now_us() < deadline,
+                     "writer wake counters never settled after pool start");
     }
 
     /* Quiet queue on both, then ONE kick carrying the slot twice: dedupe
