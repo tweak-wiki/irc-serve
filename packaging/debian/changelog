@@ -1,3 +1,11 @@
+irc-serve (1.0.2-1) unstable; urgency=medium
+
+  * Audit fixes (fed notify over-read, secret-scope hardening), test suite
+  * hygiene (no fixed sleeps), retired staging deploy target, Docker image
+  * and native-package groundwork. No wire change; federates only with 1.0.2.
+
+ -- TheFirstIstari <euphonium.ashe.f@gmail.com>  Mon, 07 Dec 2026 00:00:00 +0000
+
 irc-serve (1.0.1-1) unstable; urgency=medium
 
   * Re-release of 1.0.0 with conventional distribution assets:
