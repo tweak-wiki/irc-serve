@@ -2,15 +2,15 @@
 
 # Project status
 
-Generated `2026-12-07T15:14:50Z` from commit `047c59e` by
+Generated `2026-12-07T15:51:57Z` from commit `7aea90a` by
 [stats.yml](../../blob/main/.github/workflows/stats.yml).
 
 ## Test suite
 
 | | count |
 |---|---|
-| Total | 154 |
-| Passing | 154 |
+| Total | 155 |
+| Passing | 155 |
 | **Skipped** | **0** |
 | Failed | 0 |
 
@@ -27,7 +27,7 @@ Generated `2026-12-07T15:14:50Z` from commit `047c59e` by
 
 | | lines |
 |---|---|
-| `src/` | 54553 |
+| `src/` | 54558 |
 | `tests/` | 86807 |
 
 ## Build phases
