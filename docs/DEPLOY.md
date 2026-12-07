@@ -11,25 +11,27 @@ never share a runner.
 | Slot | Port | Service | Binary |
 |---|---|---|---|
 | Stable | 6667 | `irc-serve-stable.service` | `/opt/irc-serve/irc-serve-stable` |
-| Staging | 6668 | `irc-serve-staging.service` | `/opt/irc-serve/irc-serve-staging` |
+| Staging (fed-a) | 6668 | `irc-serve-fed-a.service` | `/opt/irc-serve/irc-serve-fed-a` |
+| Staging (fed-b) | 6669 | `irc-serve-fed-b.service` | `/opt/irc-serve/irc-serve-fed-b` |
 
-Both units are `Type=simple`, `Restart=on-failure`, enabled at boot. The unit
+All units are `Type=simple`, `Restart=on-failure`, enabled at boot. The unit
 files are HAND-MANAGED on the box (reference copies in
 `packaging/systemd/`); CI ships only the binary and runs `enable --now` /
 `restart` (#532). Logs go to the journal:
-`journalctl -u irc-serve-stable -n 50`.
+`journalctl -u irc-serve-stable -n 50`. The old `irc-serve-staging.service`
+is retired (`ExecStart=/bin/true` on the box); the `staging` workflow
+target fails and points at `fed-staging`.
 
 ## Procedure
 
 0. **Install the unit files once, by hand.** Copy the reference units from
    `packaging/systemd/` to `/etc/systemd/system/` (adjust ports/names
    first), then `systemctl daemon-reload` and
-   `systemctl enable --now irc-serve-staging irc-serve-stable` (plus
-   `irc-serve-fed-a`/`irc-serve-fed-b` if the box runs the federated pair).
+   `systemctl enable --now irc-serve-stable irc-serve-fed-a irc-serve-fed-b`.
    CI never writes unit files, so this is the only write path.
 
 1. **Deploy to staging.** Actions → `Deploy stable + staging` → Run workflow →
-   `target: staging`. Test against port 6668 until happy.
+   `target: fed-staging`. Test against ports 6668/6669 until happy.
 2. **Promote.** Same workflow, `target: promote`. It verifies staging is up,
    installs the binary as `irc-serve-stable`, and restarts the stable service.
    `promote` (and direct `stable` deploys) target the `stable` environment,
