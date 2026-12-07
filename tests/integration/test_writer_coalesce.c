@@ -87,31 +87,32 @@ int main(void)
     server_set_writer_threads(&s, NW);
     TF_CHECK_MSG(server_writers_start(&s) == 0, "pool did not start");
 
-    /* Let writers park, then baseline the wake counters: poll until the
-     * counters settle (two equal samples a step apart) instead of a fixed
-     * sleep, so a slow machine waits out startup and a fast one does not.
-     * Atomic loads only, so the settle poll cannot collide with a drain. */
+    /* Baseline the wake counters once every writer has consumed the pool
+     * start: server_writers_start() bumps each slot's generation exactly
+     * once, so a zero counter means its writer has not run yet, and
+     * baselining then would attribute the startup wake to the drain under
+     * test. Waiting for the bump (not a fixed sleep, not counter
+     * quiescence -- zeros are quiescent too) waits out exactly startup.
+     * Atomic loads only, so the poll cannot collide with a drain. */
     deadline = now_us() + (long long)DEADLINE_MS * 1000LL;
-    for (i = 0; i < NW; i++) {
-        before[i] = wakes(&s, i);
-    }
     for (;;) {
-        int settled = 1;
+        int started = 1;
 
-        (void)usleep(1000);
         for (i = 0; i < NW; i++) {
-            unsigned long cur = wakes(&s, i);
-
-            if (cur != before[i]) {
-                settled = 0;
-                before[i] = cur;
+            if (wakes(&s, i) == 0u) {
+                started = 0;
+                break;
             }
         }
-        if (settled) {
+        if (started) {
             break;
         }
         TF_CHECK_MSG(now_us() < deadline,
-                     "writer wake counters never settled after pool start");
+                     "writer pool never consumed its start generations");
+        (void)usleep(1000);
+    }
+    for (i = 0; i < NW; i++) {
+        before[i] = wakes(&s, i);
     }
 
     /* Quiet queue on both, then ONE kick carrying the slot twice: dedupe
