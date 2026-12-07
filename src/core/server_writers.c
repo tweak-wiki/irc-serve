@@ -407,11 +407,12 @@ int server_writers_start(server_t *s)
         return -1;
     }
     s->wq_stop = 0;
-    for (i = 0; i < s->writer_threads; i++) {
-        /* nonzero: writers start with seen = 0, so the first predicate
-         * check drains rather than sleeps. */
-        s->wq_slot_gen[i] = 1ul;
-    }
+    /* No pre-spawn gen assignment: the gens are calloc-zeroed, and the bump
+     * below is the start's ONLY generation change, so every writer consumes
+     * exactly one startup wake no matter when its first check runs. An
+     * assignment here used to double-bump (0 assignment, ++ below), and a
+     * writer interleaving between the two consumed twice -- harmless in
+     * production (one redundant drain), fatal to exact wake counts. */
     s->writers_started = 1;
     for (i = 0; i < s->writer_threads; i++) {
         if (pthread_create(&s->writers[i], NULL, writer_main, &s->slots[i]) == 0) {
@@ -451,7 +452,9 @@ int server_writers_start(server_t *s)
     }
     /* MT 2.4 (#243): bumping each slot gen turns the start into a countable
      * event; a writer that finished draining just before takes this lock,
-     * sees gen != seen, and drains again instead of losing the wakeup. */
+     * sees gen != seen, and drains again instead of losing the wakeup. This
+     * is the only startup bump by design (see above): one bump, one consume
+     * per writer, so a zero counter means "has not run yet". */
     pthread_mutex_lock(&s->wq_mu);
     for (i = 0; i < s->writer_threads; i++) {
         s->wq_slot_gen[i]++;
