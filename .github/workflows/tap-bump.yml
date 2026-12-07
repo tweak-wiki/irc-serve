@@ -15,7 +15,9 @@ permissions:
 
 jobs:
   bump:
-    runs-on: ubuntu-latest
+    # Self-hosted: the runner pin gate forbids hosted runners outside
+    # ci_macos, and this job is pure gh API calls.
+    runs-on: [self-hosted, tweak-ci]
     timeout-minutes: 10
     steps:
       - name: Resolve version + source sha256
