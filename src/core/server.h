@@ -171,12 +171,11 @@ struct burst_shadow;
  * system -- Phase 6 owns that, and it will want a real version/identity
  * surface -- it is the single constant the Phase 3 numerics need.
  *
- * 1.0.1: re-release of 1.0.0 with conventional distribution assets
- * (linux-amd64/darwin-arm64, TLS always on, SHA256SUMS, build
- * attestations). No wire or code change — the binary is identical; the
- * number moves so the version the binary reports matches the tag it
- * ships under (test_version_truth enforces this). */
-#define IRC_SERVE_VERSION "irc-serve-1.0.1"
+ * 1.0.2: audit + distribution groundwork. One real bug fix (remote AWAY
+ * over-read past the channel name, #769) plus test hygiene and deploy/docs
+ * truth; no wire change. Federates only with 1.0.2 -- the FEDERATE handshake
+ * still exact-matches, as before. */
+#define IRC_SERVE_VERSION "irc-serve-1.0.2"
 
 /* Issue #173: the federation secret bound. The DOCUMENTED bound lives in
  * federation/link.h (why 128, why refused-not-truncated); this is the same
