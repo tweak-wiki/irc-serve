@@ -13,6 +13,7 @@ permissions:
   contents: write
   id-token: write
   attestations: write
+  packages: write
 
 env:
   BUILD_TYPE: Release
@@ -101,6 +102,46 @@ jobs:
             dist/${{ env.CHECKSUM }}
           if-no-files-found: error
 
+  docker:
+    name: build + push image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to ghcr
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve image tags
+        id: tags
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.tag }}" ]; then tag="${{ inputs.tag }}"; else tag="${GITHUB_REF#refs/tags/}"; fi
+          ver="${tag#v}"
+          repo="ghcr.io/tweak-wiki/irc-serve"
+          if [[ "$ver" == *-* ]]; then
+            # Pre-release: exact version only, never latest (spec: release process).
+            echo "tags=$repo:$ver" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=$repo:latest,$repo:$ver,$repo:${ver%.*},$repo:${ver%%.*}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build + push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tags.outputs.tags }}
+
   publish:
     name: publish to GitHub release
     needs: build
@@ -111,13 +152,20 @@ jobs:
         with:
           path: /tmp/rel-assets
           merge-multiple: true
+      - name: Generate SBOM (SPDX)
+        uses: anchore/sbom-action@v0
+        with:
+          path: /tmp/rel-assets/
+          format: spdx-json
+          output-file: ./sbom.spdx.json
       - name: Aggregate checksums + attest
         run: |
           set -euo pipefail
+          cp ./sbom.spdx.json /tmp/rel-assets/sbom.spdx.json
           cd /tmp/rel-assets
           # ONE SHA256SUMS covering every asset (sha256sum -c compatible),
           # alongside the per-asset sidecars the build cells produced.
-          (sha256sum *.tar.gz 2>/dev/null || shasum -a 256 *.tar.gz) > SHA256SUMS
+          (sha256sum *.tar.gz *.spdx.json 2>/dev/null || shasum -a 256 *.tar.gz *.spdx.json) > SHA256SUMS
           cat SHA256SUMS
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
@@ -134,6 +182,6 @@ jobs:
             tag="${GITHUB_REF#refs/tags/}"
           fi
           ls -la /tmp/rel-assets/
-          gh release upload "$tag" /tmp/rel-assets/*.tar.gz /tmp/rel-assets/*.sha256 /tmp/rel-assets/SHA256SUMS --clobber
-          echo "Published binaries to release $tag"
+          gh release upload "$tag" /tmp/rel-assets/*.tar.gz /tmp/rel-assets/*.sha256 /tmp/rel-assets/*.spdx.json /tmp/rel-assets/SHA256SUMS --clobber
+          echo "Published binaries + SBOM to release $tag"
           echo "Verify: sha256sum -c SHA256SUMS, then gh attestation verify <file> --owner tweak-wiki"

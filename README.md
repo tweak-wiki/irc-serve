@@ -346,6 +346,16 @@ The binary reports its own version on the first `--help` line and in the `002`
 reply at registration; it must match the tag exactly (`test_version_truth`
 fails the build otherwise). TLS is compiled in — there is no `notls` build.
 
+Docker (`ghcr.io/tweak-wiki/irc-serve`, distroless, non-root, TLS baked in):
+
+```sh
+docker pull ghcr.io/tweak-wiki/irc-serve:1.0.1
+docker run -p 6667:6667 -p 6697:6697 ghcr.io/tweak-wiki/irc-serve:1.0.1
+```
+
+Each release is tagged `latest`, `1.0.1`, `1.0`, and `1`; pre-releases ship
+only their exact version, never `latest`.
+
 ## Run
 
 ```sh
