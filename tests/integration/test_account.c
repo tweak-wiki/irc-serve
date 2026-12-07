@@ -99,6 +99,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "core/account.h"
@@ -1214,12 +1215,43 @@ static void test_login_rate_limited(const char *sasl, const char *registry)
                      "hit the verification budget");
     }
 
-    /* ...and the budget refills: after 5s (2/sec against a burst of 64) a
-     * correct credential verifies and establishes the account. */
-    sleep(5);
-    client_connect(&cl, &node, "alice");
-    CUR_CLIENT = &cl;
-    authenticate("alice", "correct horse");
+    /* ...and the budget refills: retry the correct credential until the node
+     * verifies it, instead of a fixed sleep. The 2/sec trickle refills at its
+     * own pace -- a slow machine waits it out, a fast one does not wait -- and
+     * a refused attempt spends no token (the node refuses without hashing),
+     * so retrying cannot starve the refill it is waiting for. Either SASL
+     * numeric ends the per-attempt wait: 903 verifies, 904 refuses. */
+    {
+        struct timespec now;
+        long long deadline_ms;
+        int verified = 0;
+
+        TF_CHECK_MSG(clock_gettime(CLOCK_MONOTONIC, &now) == 0,
+                     "no monotonic clock for the refill deadline");
+        deadline_ms = (long long)now.tv_sec * 1000LL +
+                      (long long)now.tv_nsec / 1000000LL + 30000LL;
+        while (!verified) {
+            client_connect(&cl, &node, "alice");
+            CUR_CLIENT = &cl;
+            authenticate("alice", "correct horse");
+            TF_CHECK_MSG(tc_expect(&cl.c, " 90", T_IO_MS) == 0,
+                         "no SASL verdict for a refill attempt");
+            if (strstr(tc_buffer(&cl.c), " 903 ") != NULL) {
+                verified = 1;
+            } else {
+                TF_CHECK_MSG(strstr(tc_buffer(&cl.c), " 904 ") != NULL,
+                             "unexpected SASL verdict waiting for the refill:\n%s",
+                             tc_buffer(&cl.c));
+                tc_close(&cl.c);
+                TF_CHECK_MSG(clock_gettime(CLOCK_MONOTONIC, &now) == 0,
+                             "no monotonic clock for the refill deadline");
+                TF_CHECK_MSG((long long)now.tv_sec * 1000LL +
+                                 (long long)now.tv_nsec / 1000000LL < deadline_ms,
+                             "the verification budget never refilled");
+                (void)usleep(10000);
+            }
+        }
+    }
     TF_CHECK_MSG(nf_expect(&node, "outcome=COMPLETED", T_IO_MS) == 0,
                  "a correct credential after the refill was not accepted");
     TF_CHECK_MSG(nf_expect(&node, "account=alice verified=1", T_IO_MS) == 0,

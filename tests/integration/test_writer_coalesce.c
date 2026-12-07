@@ -87,7 +87,30 @@ int main(void)
     server_set_writer_threads(&s, NW);
     TF_CHECK_MSG(server_writers_start(&s) == 0, "pool did not start");
 
-    (void)usleep(100000);
+    /* Baseline the wake counters once every writer has consumed the pool
+     * start: server_writers_start() bumps each slot's generation exactly
+     * once, so a zero counter means its writer has not run yet, and
+     * baselining then would attribute the startup wake to the drain under
+     * test. Waiting for the bump (not a fixed sleep, not counter
+     * quiescence -- zeros are quiescent too) waits out exactly startup.
+     * Atomic loads only, so the poll cannot collide with a drain. */
+    deadline = now_us() + (long long)DEADLINE_MS * 1000LL;
+    for (;;) {
+        int started = 1;
+
+        for (i = 0; i < NW; i++) {
+            if (wakes(&s, i) == 0u) {
+                started = 0;
+                break;
+            }
+        }
+        if (started) {
+            break;
+        }
+        TF_CHECK_MSG(now_us() < deadline,
+                     "writer pool never consumed its start generations");
+        (void)usleep(1000);
+    }
     for (i = 0; i < NW; i++) {
         before[i] = wakes(&s, i);
     }
