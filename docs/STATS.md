@@ -2,7 +2,7 @@
 
 # Project status
 
-Generated `2026-12-08T18:57:03Z` from commit `efcbd15` by
+Generated `2026-12-08T22:36:50Z` from commit `438ef6e` by
 [stats.yml](../../blob/main/.github/workflows/stats.yml).
 
 ## Test suite
@@ -27,8 +27,8 @@ Generated `2026-12-08T18:57:03Z` from commit `efcbd15` by
 
 | | lines |
 |---|---|
-| `src/` | 54482 |
-| `tests/` | 87086 |
+| `src/` | 54485 |
+| `tests/` | 87099 |
 
 ## Build phases
 
