@@ -1153,12 +1153,6 @@ int server_topic_remember(server_t *s, const chan_t *ch);
  * authoritative and the cache has nothing to add to it. */
 int server_topic_restore(server_t *s, chan_t *ch);
 
-/* How many topics the node is remembering, and the entry at index `i`. For the
- * observable output; the wire assertions in test_topic_persist.c are what
- * actually pin the behaviour. */
-size_t server_topic_count(const server_t *s);
-const chan_topic_t *server_topic_at(const server_t *s, size_t i);
-
 /* ---------------------------------------------------------------------------
  * The node's channel set
  * ------------------------------------------------------------------------- */

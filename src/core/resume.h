@@ -328,15 +328,6 @@ void resume_note(server_t *s, const conn_t *c, uint64_t now_ms);
  * window a second connection can complete. */
 int resume_apply(server_t *s, conn_t *c, uint64_t now_ms);
 
-/* The window matching `c`'s (nick, ident, host), or NULL. Exposed for the
- * reason every predicate in this codebase is exposed: a caller that wants to
- * know whether a resume is going to happen should ASK rather than infer it from
- * a struct. Returns NULL on an expired or absent window WITHOUT consuming it --
- * the consumption is resume_take()'s job, and a predicate that freed the thing
- * it was asked about would be a predicate with a side effect. */
-const struct resume_chan *resume_window_for(const server_t *s, const conn_t *c,
-                                            uint64_t now_ms, size_t *count_out);
-
 /* ---------------------------------------------------------------------------
  * The clock, and the sweep
  * ---------------------------------------------------------------------------

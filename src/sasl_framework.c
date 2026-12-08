@@ -534,16 +534,6 @@ sasl_state_t sasl_step(sasl_ctx_t *ctx, const char *server_data, size_t len,
     return ctx->state;
 }
 
-sasl_state_t sasl_abort(sasl_ctx_t *ctx, int error_code)
-{
-    if (ctx == NULL) {
-        return SASL_FAILED;
-    }
-    ctx->state = SASL_ABORTED;
-    ctx->last_error = error_code;
-    return ctx->state;
-}
-
 sasl_state_t sasl_fail(sasl_ctx_t *ctx, int error_code)
 {
     if (ctx == NULL) {
@@ -551,14 +541,6 @@ sasl_state_t sasl_fail(sasl_ctx_t *ctx, int error_code)
     }
     ctx->state = SASL_FAILED;
     ctx->last_error = error_code;
-    return ctx->state;
-}
-
-sasl_state_t sasl_get_state(const sasl_ctx_t *ctx)
-{
-    if (ctx == NULL) {
-        return SASL_FAILED;
-    }
     return ctx->state;
 }
 

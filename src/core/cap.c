@@ -497,16 +497,6 @@ size_t cap_available_list(const server_t *s, const conn_t *c, char *out, size_t 
  * Connection state
  * ------------------------------------------------------------------------ */
 
-void cap_init(conn_t *c)
-{
-    if (c == NULL) {
-        return;
-    }
-    c->caps = 0u;
-    c->cap_negotiating = 0;
-    c->cap_version = 0;
-}
-
 int cap_negotiating(const conn_t *c)
 {
     return (c != NULL && c->cap_negotiating != 0) ? 1 : 0;
