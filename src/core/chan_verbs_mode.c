@@ -141,7 +141,7 @@ static void mode_refusal_render(char mode, char *wire, size_t wire_cap,
 
 /* ---------------------------------------------------------------------------
  * ONE REFUSAL ANSWER FOR `MODE #chan +b`, and it is a FUNCTION because there are
- * four of them and they differ in NUMERIC, in ARITY and in REASON (#133).
+ * five of them and they differ in NUMERIC, in ARITY and in REASON (#133).
  * ---------------------------------------------------------------------------
  *
  * WHY FOUR AND NOT ONE. `chan_ban_add()` used to return -1 for an empty mask, an
@@ -185,16 +185,17 @@ static void mode_refusal_render(char mode, char *wire, size_t wire_cap,
  *       answered 368 -- "Ban mask is not set on this channel" -- which is true,
  *       actionable in the only sense that matters (the ban did not take, and the
  *       client can retry), and is the same numeric the `-b` arm already sends for a
- *       mask that was not there. It is the fourth distinct answer, which is the
- *       point: collapsing it into one of the other three would put a number on the
+ *       mask that was not there. It is the fifth distinct answer, which is the
+ *       point: collapsing it into one of the other four would put a number on the
  *       wire that describes a condition the client cannot act on.
  *
- * ARITY, WHICH IS NOT THE SAME FOR ALL THREE NUMERICS, and that is checked by
+ * ARITY, WHICH IS NOT THE SAME FOR ALL FOUR NUMERICS, and that is checked by
  * reply.c's own rule rather than by this function's memory of it. 478 is the only
  * one whose RFC field list names the mode letter, so only it sends two parameters.
  * 461 and 417 name the command and not the argument, so they send none -- sending
  * them the mask would put a value in a field the RFC does not define, and reply.c
- * counts rendered lines against the budget on what it is given.
+ * counts rendered lines against the budget on what it is given. 476 names the
+ * channel, so it sends that one middle.
  *
  * THE LOG, AND WHY IT NAMES A REASON RATHER THAN A COUNT -- including the answer
  * to "what should this be counted as", which is NOBODY, and why.
@@ -276,6 +277,14 @@ static void ban_refusal(server_t *s, conn_t *c, chan_t *ch, const char *mask,
         printf("[observable] chan_ban_refused: channel=%s by=%s "
                "reason=ban_list_full nbans=%zu max=%d\n",
                ch->name, c->nick, ch->nbans, CHAN_MAX_BANS);
+        return;
+    case CHAN_BAN_BADMASK:
+        (void)reply(s, c, "476", (const char *const[]){ ch->name }, 1,
+                    "Bad Channel Mask");
+        printf("[observable] chan_ban_refused: channel=%s by=%s reason=bad_mask "
+               "mask=%s mask_len=%zu mask_bad_bytes=%zu nbans=%zu\n",
+               ch->name, c->nick, shown, strlen(mask), conn_text_bad_count(mask),
+               ch->nbans);
         return;
     case CHAN_BAN_NOMEM:
         /* The store could not take the mask: the array would not grow, or a copy

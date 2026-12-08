@@ -568,20 +568,54 @@ int main(void)
         expect_in_window(&alice, from, end, "a mask stored and announced stripped",
                          ":alice!alice@127.0.0.1 MODE #BANME +b "
                          STRIPPED_TAIL "\r\n");
-        /* NONE OF THE THREE REFUSALS, on a mask that is 12 bytes long. */
+        /* NONE OF THE FOUR REFUSALS, on a mask that is 12 bytes long. */
         expect_absent_in_window(&alice, from, end, "a short mask", " 417 ");
         expect_absent_in_window(&alice, from, end, "a short mask", " 478 ");
         expect_absent_in_window(&alice, from, end, "a short mask", " 461 ");
+        expect_absent_in_window(&alice, from, end, "a short mask", " 476 ");
     }
 
+    /* =======================================================================
+     * 6d. UNMATCHABLE MASKS ARE 476, AND ARE NOT STORED
+     * ====================================================================
+     * Space, comma, C0 controls and DEL never appear in a nick!user@host, so
+     * a mask carrying one matches nothing by construction. A space can only
+     * arrive as a trailing parameter (middle parameters cannot carry one),
+     * so it goes out in the trailing form; a comma rides a middle one. */
+    from = drain(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "MODE " EMPTY_CHAN " +b :*!*@ho st") == 0,
+                 "the spaced-mask send failed");
+    end = drain(&alice);
+    expect_in_window(&alice, from, end, "476 for a spaced mask",
+                     ":" BIN_NAME " 476 alice #EMPTIES"
+                     " :Bad Channel Mask\r\n");
+    expect_absent_in_window(&alice, from, end, "a spaced mask", " 461 ");
+    expect_absent_in_window(&alice, from, end, "a spaced mask", " 417 ");
+    expect_absent_in_window(&alice, from, end, "a spaced mask", " 478 ");
+    from = drain(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "MODE " EMPTY_CHAN " +b *!*@ho,st") == 0,
+                 "the comma-mask send failed");
+    end = drain(&alice);
+    expect_in_window(&alice, from, end, "476 for a comma mask",
+                     ":" BIN_NAME " 476 alice #EMPTIES"
+                     " :Bad Channel Mask\r\n");
+    /* AND NEITHER WAS STORED: the list is still the empty one section 6a
+     * left behind. */
+    from = drain(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "MODE " EMPTY_CHAN " +b") == 0,
+                 "MODE +b query failed");
+    end = drain(&alice);
+    TF_CHECK_MSG(count_in_window(&alice, from, end, ":" BIN_NAME " 367 ") == 0u,
+                 "a 476-refused mask was stored: %zu 367 lines",
+                 count_in_window(&alice, from, end, ":" BIN_NAME " 367 "));
     /* =======================================================================
      * The node's own accounting
      * ==================================================================== */
     /* STILL ZERO, and for section 6 it is a much stronger claim than it was
      * before. `n_reply_refused` is incremented by reply.c's private `refuse()`,
      * which fires when a reply could not be DELIVERED -- reply.h calls it a bug
-     * report and says the node holds it at zero. So the zero says that all four
-     * numerics this file produced, including the two that are new, reached the
+     * report and says the node holds it at zero. So the zero says that all five
+     * numerics this file produced, including the three that are new, reached the
      * client: a 461 or a 417 that this node failed to emit would show up here
      * rather than as a silent absence. Section 6's wire assertions are what say the
      * refusals were counted-on-something-else; this is what says they were SENT.

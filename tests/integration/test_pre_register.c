@@ -174,7 +174,7 @@ int main(void)
     expect_line(&c, "353 for a channel this client is alone in",
                 ":irc.test 353 alice = #SOMEWHERE @alice\r\n");
     expect_line(&c, "366 terminating the names list",
-                ":irc.test 366 alice #SOMEWHERE :End of /NAMES list\r\n");
+                ":irc.test 366 alice #SOMEWHERE :End of NAMES list\r\n");
     TF_CHECK_MSG(tf_count(tc_buffer(&c), " 451 ") == before_451 + 2,
                  "a 451 was sent to a registered client");
 

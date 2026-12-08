@@ -437,7 +437,7 @@ static void test_roster_and_order(nf_node_t *node)
     expect_line(&a.c, "353 for a channel the creator is alone in",
                 ":irc.test 353 roa = #RO @roa\r\n");
     expect_line(&a.c, "366 closing the creator's names list",
-                ":irc.test 366 roa #RO :End of /NAMES list\r\n");
+                ":irc.test 366 roa #RO :End of NAMES list\r\n");
 
     client_send(&b, "JOIN #ro");
     (void)send_and_drain(&b, "b-joined");
@@ -459,7 +459,7 @@ static void test_roster_and_order(nf_node_t *node)
     expect_line(&b.c, "353 for the op group, second",
                 ":irc.test 353 rob = #RO @roa\r\n");
     expect_line(&b.c, "366 after rob's roster",
-                ":irc.test 366 rob #RO :End of /NAMES list\r\n");
+                ":irc.test 366 rob #RO :End of NAMES list\r\n");
     expect_line(&a.c, "the JOIN echo roa sees when rob joins",
                 ":rob!rob@127.0.0.1 JOIN #RO\r\n");
 
@@ -475,12 +475,12 @@ static void test_roster_and_order(nf_node_t *node)
     expect_line(&a.c, "353 from NAMES, op group second",
                 ":irc.test 353 roa = #RO @roa\r\n");
     expect_line(&a.c, "366 after NAMES",
-                ":irc.test 366 roa #RO :End of /NAMES list\r\n");
+                ":irc.test 366 roa #RO :End of NAMES list\r\n");
     {
         static const char *const seq[] = {
             ":irc.test 353 roa = #RO rob\r\n",
             ":irc.test 353 roa = #RO @roa\r\n",
-            ":irc.test 366 roa #RO :End of /NAMES list\r\n"
+            ":irc.test 366 roa #RO :End of NAMES list\r\n"
         };
 
         expect_order(&a.c, drain, "the NAMES answer order", seq,
@@ -596,7 +596,7 @@ static void test_names_group_order(nf_node_t *node)
             ":irc.test 353 gro = #G :gr1 gr2\r\n",
             ":irc.test 353 gro = #G @gro\r\n",
             ":irc.test 353 gro = #G +grv\r\n",
-            ":irc.test 366 gro #G :End of /NAMES list\r\n"
+            ":irc.test 366 gro #G :End of NAMES list\r\n"
         };
 
         client_send(&op, "NAMES #g");
@@ -625,7 +625,7 @@ static void test_names_group_order(nf_node_t *node)
     expect_line(&op.c, "353 then the voiced",
                 ":irc.test 353 gro = #G +grv\r\n");
     expect_line(&op.c, "366 closing the roster",
-                ":irc.test 366 gro #G :End of /NAMES list\r\n");
+                ":irc.test 366 gro #G :End of NAMES list\r\n");
 
     /* Join order inside a group, and NOT alphabetical order inside a group.
      * grz creates #h, so grz is the op; then grm and then gra join, in that order.
@@ -1273,7 +1273,7 @@ static void test_names_and_list(nf_node_t *node)
     client_send(&lurker, "NAMES #nosuch");
     (void)send_and_drain(&lurker, "nl-366");
     expect_line(&lurker.c, "366 for NAMES of a nonexistent channel",
-                ":irc.test 366 nll #NOSUCH :End of /NAMES list\r\n");
+                ":irc.test 366 nll #NOSUCH :End of NAMES list\r\n");
     expect_absent(&lurker.c, "the 366 reply", " 353 ");
 
     /* NAMES with no argument lists every channel. */
@@ -1284,7 +1284,7 @@ static void test_names_and_list(nf_node_t *node)
     expect_line(&lurker.c, "353 from a bare NAMES, op group second",
                 ":irc.test 353 nll = #NL @nla\r\n");
     expect_line(&lurker.c, "366 after a bare NAMES",
-                ":irc.test 366 nll #NL :End of /NAMES list\r\n");
+                ":irc.test 366 nll #NL :End of NAMES list\r\n");
 
     tc_close(&a.c);
     tc_close(&b.c);
@@ -1367,7 +1367,7 @@ static void test_list_names_truncation(nf_node_t *node)
                  CHAN_ENUM_MAX + EXTRA, found, CHAN_ENUM_MAX);
     /* #660: the LAST 366 carries the flag; the earlier CHAN_ENUM_MAX - 1 are
      * byte-identical to uncapped closes. */
-    TF_CHECK_MSG(strstr(buf + mark, " :End of /NAMES list (truncated)\r\n") != NULL,
+    TF_CHECK_MSG(strstr(buf + mark, " :End of NAMES list (truncated)\r\n") != NULL,
                  "no 366 in a NAMES past the cap carried the truncation flag");
     TF_CHECK_MSG(nf_expect(node, "names_truncated:", T_IO_MS) == 0,
                  "the node never reported names_truncated for a NAMES past the cap");
@@ -1553,7 +1553,7 @@ static void test_mode(nf_node_t *node)
         expect_order(&a.c, before, "the 353 order after +oo",
                      (const char *const[]){
                          ":irc.test 353 moa = #MO :@moa @mob\r\n",
-                         ":irc.test 366 moa #MO :End of /NAMES list\r\n",
+                         ":irc.test 366 moa #MO :End of NAMES list\r\n",
                      }, 2);
     }
 
@@ -2451,7 +2451,7 @@ static void test_remote_server_cache(nf_node_t *node)
     expect_line_prefix(&c.c, "353 for a channel with only remote members",
                        ":irc.fixture 353 cache1 = #CACHED :\r\n");
     expect_line_prefix(&c.c, "366 terminating it",
-                       ":irc.fixture 366 cache1 #CACHED :End of /NAMES list\r\n");
+                       ":irc.fixture 366 cache1 #CACHED :End of NAMES list\r\n");
 
     tc_close(&c.c);
 }

@@ -67,7 +67,7 @@ void handle_names(server_t *s, conn_t *c, const message_t *m)
              * "nobody" is a legitimate answer to exactly that question. RFC 1459
              * 2.3.1 has an unknown channel answered with an empty list. */
             (void)reply(s, c, "366", (const char *const[]){ canonical }, 1,
-                        "End of /NAMES list");
+                        "End of NAMES list");
             return;
         }
         (void)authority_ok(s, c, ch, "NAMES", 0);
@@ -122,7 +122,7 @@ void handle_names(server_t *s, conn_t *c, const message_t *m)
             if (live > (size_t)CHAN_ENUM_MAX &&
                 sent + 1u >= (size_t)CHAN_ENUM_MAX) {
                 (void)reply(s, c, "366", (const char *const[]){ ch->name }, 1,
-                            "%s", "End of /NAMES list (truncated)");
+                            "%s", "End of NAMES list (truncated)");
             } else {
                 send_end_of_names(s, c, ch->name);
             }

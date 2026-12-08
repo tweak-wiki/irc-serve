@@ -702,7 +702,7 @@ static void check_fail_carries_the_verb_once(test_client_t *c)
  * without saying what the channel field holds in that case. This node sends the
  * RFC 1459 2.3 wildcard, so:
  *
- *     :irc.test 366 alice * :End of /NAMES list
+ *     :irc.test 366 alice * :End of NAMES list
  *
  * The needle that would have missed the defect is `:irc.test 366 alice :End of
  * /NAMES list`, which is a legal substring of neither the old line nor the new
@@ -766,21 +766,21 @@ static void check_366_names_a_channel_when_there_is_none(test_client_t *c)
     /* The wildcard, by value. This node has no channel to name, so the field is
      * NAMES_NO_CHANNEL's "*" -- one byte, representable in a non-final position,
      * and RFC 1459 2.3's own wildcard. An EMPTY field is not an alternative: it
-     * renders `:irc.test 366 alice  :End of /NAMES list`, which message_format()
+     * renders `:irc.test 366 alice  :End of NAMES list`, which message_format()
      * does not produce and a client would read as a missing parameter anyway. */
     TF_CHECK_MSG(strcmp(fields[2], "*") == 0,
                  "366's <channel> is \"%s\" and must be \"*\" on a node with no "
                  "channels, so a client parsing the line positionally gets a "
                  "parseable four-parameter answer instead of the trailing "
                  "SENTENCE.\n  line: %s", fields[2], line);
-    TF_CHECK_MSG(strcmp(fields[3], ":End of /NAMES list") == 0,
+    TF_CHECK_MSG(strcmp(fields[3], ":End of NAMES list") == 0,
                  "366's trailing text is \"%s\"\n  line: %s", fields[3], line);
     /* And the whole line byte for byte, so the four checks above cannot be
      * satisfied by a differently-spelled line that happens to have four fields. */
     TF_CHECK_MSG(strcmp(line,
-                         ":" BIN_NAME " 366 alice * :End of /NAMES list") == 0,
+                         ":" BIN_NAME " 366 alice * :End of NAMES list") == 0,
                  "the 366 line is not the expected line.\n  got:  %s\n  want: :"
-                 BIN_NAME " 366 alice * :End of /NAMES list", line);
+                 BIN_NAME " 366 alice * :End of NAMES list", line);
     /* Exactly one 366, and no 353: RFC 2812 5.1's "only RPL_ENDOFNAMES is
      * returned" is a statement about BOTH, and a roster for a channel that does
      * not exist would be a list of nothing presented as a list of something. */

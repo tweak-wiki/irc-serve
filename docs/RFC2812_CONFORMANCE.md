@@ -35,8 +35,8 @@ server's non-generic features). Of those 160:
 
 | | Count |
 |---|---|
-| **Emitted on this node** | **59** |
-| Absent, and the absence is correct for this design | 91 |
+| **Emitted on this node** | **61** |
+| Absent, and the absence is correct for this design | 89 |
 | N/A — in RFC 2812 5.3 only, with no role on any server | 10 |
 | **Defined in RFC 2812 and not accounted for** | **0** |
 
@@ -68,10 +68,10 @@ can repeat it:
    printed twice (`RPL_STATSHLINE`, `RPL_STATSSLINE`), leaving **23 distinct**. The
    three sections share no code, so `84 + 53 + 23 = 160` is the union and not merely
    the sum.
-2. **The 59 emitted** comes from parsing every `reply()` and `reply_refused()` call
-   in `src/` — **176 sites** — and collecting the three-digit literal each one names.
-   That yields 65 distinct numerics; six of them (`265`, `266`, `329`, `330`,
-   `333`, `417`) are §4's, and the remaining **59** are RFC 2812's.
+2. **The 61 emitted** comes from parsing every `reply()` and `reply_refused()` call
+   in `src/` — **178 sites** — and collecting the three-digit literal each one names.
+   That yields 67 distinct numerics; six of them (`265`, `266`, `329`, `330`,
+   `333`, `417`) are §4's, and the remaining **61** are RFC 2812's.
    **Two more of §4's eight are not in that scan, and the reason is a macro rather
    than a gap in the sweep**: `410` and `908` are emitted as
    `RPL_INVALIDCAPSUBCOMMAND` and `RPL_SASLMECHS`, defined in `cap.h`, so the literal
@@ -83,11 +83,11 @@ can repeat it:
    only the FIRST column of each table read, so a cross-reference in a note cannot
    make a code look accounted for. It is empty.
 4. **The arithmetic closes, and this is the form in which it closes.** §2's first
-   column names **105** codes, of which **104** are RFC 2812's (`333` is not), and it
-   splits them **59 emitted + 43 `A` + 2 `—`**. §3.1 lists 79 codes, **31 of which
-   already have a row in §2**, so it contributes **48** new ones. §3.2 lists 10 codes,
+   column names **106** codes, of which **105** are RFC 2812's (`333` is not), and it
+   splits them **61 emitted + 42 `A` + 2 `—`**. §3.1 lists 78 codes, **31 of which
+   already have a row in §2**, so it contributes **47** new ones. §3.2 lists 10 codes,
    **2 of which already have a row in §2** (`384` and `492`), so it contributes **8**.
-   `104 + 48 + 8 = 160`, and the ten N/A figures are §3.2's ten — which is why `477`
+   `105 + 47 + 8 = 160`, and the ten N/A figures are §3.2's ten — which is why `477`
    can be `—` in §2 and still appear in §3.1's feature table: §2's mark is the
    verdict, §3.1's row is the reason.
 
@@ -103,7 +103,7 @@ two this document had recorded wrongly in §5.1 and §5.4.
 
 ## 2. Emitted, and conformant in field list
 
-**Sixty rows here, of which fifty-nine are RFC 2812 numerics and one — `333` — is
+**Sixty-two rows here, of which sixty-one are RFC 2812 numerics and one — `333` — is
 one of §4's**, which is also why `333` appears in both tables. The other seven of
 §4's eight (`265`, `266`, `329`, `330`, `410`, `417`, `908`) have no row here
 because they are not RFC 2812 numerics and §2 is the RFC's table.
@@ -178,6 +178,7 @@ conformant.
 | 332 | RPL_TOPIC | `<channel> :<topic>` | E | ✓ |
 | 333 | RPL_TOPICWHYTIME | `<channel> <who> <time> :<topic>` | E | De-facto — RFC 2812 does not define it. See §4. |
 | 341 | RPL_INVITING | `<channel> <nick>` | E | ✓ Goes to the inviter, never the invitee — 3's reply path makes that structural, not a convention. |
+| 351 | RPL_VERSION | `<version>.<debuglevel> <server> :<comments>` | E | ✓ `VERSION` answers with the single version definition (no invented debuglevel), this node's name, and a one-line description. Pre-registration answers with `*` for the nick. |
 
 ### WHO reply, NAMES, LINKS, NAMES end, ban list, INFO, MOTD (352–384)
 
@@ -185,7 +186,7 @@ conformant.
 |---|---|---|---|---|
 | 352 | RPL_WHOREPLY | `<channel> <user> <host> <server> <nick> ( "H" / "G" ) ["*"] [ ( "@" / "+" ) ] :<hopcount> <real name>` | E | ✓ `H`/`G` first letter, then the sigil. Honours `multi-prefix` when negotiated and says so in 005. |
 | 353 | RPL_NAMREPLY | `( "=" / "*" / "@" ) <channel> :[ "@" / "+" ] <nick> *( … )` | E | ✓ Chunked at `CHAN_NAMES_LINE`. |
-| 366 | RPL_ENDOFNAMES | `<channel> :End of /NAMES list` | E | ✓ **on every site as of Phase 11c**, and always last. The last non-conformant site — a bare `NAMES` on a node with **zero** channels, which answered with no `<channel>` at all — now sends `<channel>` = `*`. Every 366 on this node now goes through `send_end_of_names()`. The field list is conformant; the trailing TEXT is not, which is §6.14. |
+| 366 | RPL_ENDOFNAMES | `<channel> :End of NAMES list` | E | ✓ On every site, always last, and the trailing text is now the RFC's literal (§6.14 fixed). |
 | 367 | RPL_BANLIST | `<channel> <banmask>` | E | **Added in Phase 11.** Two middle parameters and no trailing field. |
 | 368 | RPL_ENDOFBANLIST | `<channel> :End of channel ban list` | E | **deviation** on one path — see §5.3. |
 | 369 | RPL_ENDOFWHOWAS | `<nick> :End of WHOWAS` | A | No WHOWAS command. |
@@ -243,7 +244,7 @@ conformant.
 | 473 | ERR_INVITEONLYCHAN | `<channel> :Cannot join channel (+i)` | A | `+i` is advertised and not evaluated. |
 | 474 | ERR_BANNEDFROMCHAN | `<channel> :Cannot join channel (+b)` | E | ✓ `+b` is the one channel mode this node evaluates. |
 | 475 | ERR_BADCHANNELKEY | `<channel> :Cannot join channel (+k)` | A | `+k` is advertised and not evaluated. A `JOIN #chan <key>` argument is accepted and ignored. |
-| 476 | ERR_BADCHANMASK | `<channel> :Bad Channel Mask` | A | **No mask validation.** `MODE #c +b <anything ≤63 bytes>` is stored and enforced. See §6.6. |
+| 476 | ERR_BADCHANMASK | `<channel> :Bad Channel Mask` | E | ✓ Masks carrying bytes that can never match (C0, space, DEL, comma) are refused; see §6.6. |
 | 477 | ERR_NOCHANMODES | `<channel> :Channel doesn't support modes` | — | The node does support channel modes (`b`, and the prefix modes `o`/`v`). |
 | 478 | ERR_BANLISTFULL | `<channel> <char> :Channel list is full` | E | **Added in Phase 11**, replacing 696. Both middle parameters. |
 | 481 | ERR_NOPRIVILEGES | `:Permission Denied- You're not an IRC operator` | A | **deviation** — see §6.7. |
@@ -258,7 +259,7 @@ conformant.
 
 ## 3. Absent, and the absence is correct for this design
 
-One hundred RFC 2812 numerics are not emitted. Ninety of them are
+Ninety-eight RFC 2812 numerics are not emitted. Eighty-eight of them are
 absent because the **feature** they report does not exist on this node, which is a
 design decision with a stated consequence rather than a gap. The remaining ten are
 in §3.2.
@@ -276,7 +277,6 @@ in §3.2.
 | 325, 485 | UNIQOP | 2.3.1 | No `+q` or `+a` mode exists. |
 | 342, 445 | SUMMON | 3.4.9 | No SUMMON command; 421. |
 | 346, 347, 348, 349 | INVITE / EXCEPTION / BAN lists | 2.3.2 | No `+e` and no `+I`. 2.2 reserves `{b, e, I}` to the origin and this node evaluates `b` alone, so `MODE #c +e` and `MODE #c +I` are refused with 472 by name. **The `+b` list (367/368) is implemented and these are not, and that is consistent: only `b` exists.** |
-| 351 | RPL_VERSION | 3.4.3 | No VERSION command; 421. See §6.9 — this is the one absence in this table that reads as a gap. |
 | 364, 365 | LINKS | 3.4.6 | No LINKS command; 421. |
 | 381, 382 | YOUREOPER, REHASHING | 3.4.1, 3.4.4 | No OPER, no REHASH. |
 | 383 | YOURESERVICE | 3.4.7 | No SERVICE command. |
@@ -551,11 +551,13 @@ replaced it, because a table that quietly deletes the defect it was written to
 track loses the reason the fix looks the way it does. **Phase 11c closed §6.11 in
 full and §6.12 in half** — §6.12's `<text>` is now the RFC's literal and its
 `<channel name>` is still absent, because §6.12 argues that filling it would require
- either a falsehood or two error numerics for one command. **§6.14 is new in Phase
- 11c**, found while fixing §6.11. **§6.1 and §6.8 are fixed** — `MODE <nick>` now
- answers 221/501/502 on a +i bit the node evaluates. The remaining eight are open,
- and each says why; one of them, §6.13, is **blocked on another** rather than on a decision of its own.
-
+ either a falsehood or two error numerics for one command. **§6.1 and §6.8 are
+ fixed** — `MODE <nick>` now answers 221/501/502 on a +i bit the node
+ evaluates. **The December convergence batch closed §6.6, §6.9 and §6.14** —
+ a 476 validator with a stated rule, a VERSION verb, and the RFC's 366 text.
+ The remaining four (§6.2, §6.4, §6.7, §6.13) are open, and each says why;
+ one of them, §6.13, is **blocked on another** rather than on a decision of
+ its own.
 | | Numeric | Status |
 |---|---|---|
  | [§6.1](#61-mode-nick-is-answered-403-err_nosuchchannel) | `403` | **fixed** — `MODE <nick>` answers 221/501/502 |
@@ -563,15 +565,15 @@ full and §6.12 in half** — §6.12's `<text>` is now the RFC's literal and its
 | [§6.3](#63-461-omitted-the-command-field--fixed-in-phase-11b) | `461` | **fixed** |
 | [§6.4](#64-464-is-not-err_passwdmismatch-for-choper-or-authenticate) | `464` | open — a mapping choice |
 | [§6.5](#65-472-sent-channel-where-the-rfc-sends-char--fixed-in-phase-11b) | `472` | **fixed** |
-| [§6.6](#66-no-ban-mask-validation-so-476-cannot-happen) | `476` | open — needs a validator |
+| [§6.6](#66-no-ban-mask-validation-so-476-cannot-happen) | `476` | **fixed** — masks with unmatchable bytes are 476 |
 | [§6.7](#67-481-is-absent-the-not-privileged-family-answers-482-and-464) | `481` | open — needs an operator model |
  | [§6.8](#68-501-and-502-are-unreachable) | `501`, `502` | **fixed** — same fix as §6.1 |
-| [§6.9](#69-version-is-not-a-command) | `351` | open — needs a new verb |
+| [§6.9](#69-version-is-not-a-command) | `351` | **fixed** — VERSION answers 351, pre-reg with `*` |
 | [§6.10](#610-time-ping-and-version-are-handled-as-commands-ctcp-is-not) | — | N/A, argued |
 | [§6.11](#611-366-has-no-channel-when-names-is-asked-with-no-argument-and-there-are-no-channels--fixed-in-phase-11c) | `366` | **fixed** in Phase 11c — §6.11 |
 | [§6.12](#612-404-names-no-channel-when-the-source-hostmask-will-not-render--the-text-is-now-the-rfcs) | `404` | **half** — text fixed in Phase 11c, field argued and left |
 | [§6.13](#613-482-has-no-channel-for-register-and-unregister--open-and-blocked-on-67) | `482` | open — **blocked on §6.7** |
-| [§6.14](#614-366s-trailing-text-is-end-of-names-list-the-rfcs-is-end-of-names-list) | `366` | open — **new in Phase 11c** |
+| [§6.14](#614-366s-trailing-text-is-end-of-names-list-the-rfcs-is-end-of-names-list) | `366` | **fixed** — the RFC's literal |
 
 ### 6.1 `MODE <nick>` is answered 403 ERR_NOSUCHCHANNEL — fixed
 
@@ -735,7 +737,7 @@ error. `expect_472_fields()` in `test_channels.c` now decomposes the line into R
 line byte for byte — **three** cases, not two, because `+s` reaches the mode-loop
 site and the first two never did.
 
-### 6.6 No ban-mask validation, so `476` cannot happen
+### 6.6 No ban-mask validation, so `476` cannot happen — FIXED
 
 `MODE #c +b totalgarbage` is accepted, echoed, stored and enforced. RFC 2812 5.1
 defines `476 ERR_BADCHANMASK — "<channel> :Bad Channel Mask"` for exactly this.
@@ -748,6 +750,16 @@ almost nothing — the failure is silent in the way this node tries hard not to 
 **Why not changed.** A mask validator is new code and new judgement (which
 characters, which shapes, how much of RFC 2812 2.3.2's rather loose grammar), not a
 conformance fix to a numeric this node emits. §8 lists it as the candidate.
+
+**Fixed: masks carrying bytes that can never match are 476.** C0 controls,
+space, DEL and comma never appear in a `nick!user@host`, so `chan_ban_add()`
+refuses them with `CHAN_BAN_BADMASK`, answered `476 <channel> :Bad Channel
+Mask`, before capacity (a malformed mask must not consume a list slot) and
+after length (an over-long mask keeps its 417). UTF-8 is deliberately not
+refused: whether it can match depends on nick validation. A mask like
+`totalgarbage` is still accepted — it is a valid nick mask, not a malformed
+one. `test_banlist.c` §6d pins the spaced and comma cases, the exact line,
+and that neither was stored.
 
 ### 6.7 `481` is absent; the "not privileged" family answers 482 and 464
 
@@ -766,7 +778,7 @@ They are RFC 2812's answers for a bad user-mode flag and for changing another us
 modes, and §6.1's fix reaches them: `MODE <self> +z` answers 501, `MODE <other>`
 answers 502 (issue #668).
 
-### 6.9 `VERSION` is not a command
+### 6.9 `VERSION` is not a command — FIXED
 
 RFC 2812 3.4.3: "The VERSION message is used to request a list of the current
 version of the server." It is in the RFC's MUST-implement section. A client that
@@ -777,6 +789,12 @@ as a decision. Several clients send `VERSION` on connect to identify the server,
 the answer they get is an error. It is cheap to fix — one verb, one 351, and 002
 already carries the version string — and it is not fixed here because it is a new
 command, not a conformance repair.
+
+**Fixed: `VERSION` answers `351 <version> <server> :<comments>`.** The version
+is the single definition (no invented debuglevel), masks must name this node
+(the LUSERS rule, 402 otherwise), and it answers pre-registration with `*`
+for the missing nick. `test_serverinfo.c` §7 pins the exact line, the mask
+rule, and the pre-reg answer.
 
 ### 6.10 `TIME`, `PING` and `VERSION` are handled as commands; CTCP is not
 
@@ -1012,7 +1030,7 @@ text)` and a client that negotiated `standard-replies` — which already gets
 The sentence in `text` is this node's own and is not what §6.7 is about, so it does not
 have to move with the numeric.
 
-### 6.14 `366`'s trailing text is "End of /NAMES list"; the RFC's is "End of NAMES list"
+### 6.14 `366`'s trailing text is now the RFC's "End of NAMES list" — FIXED
 
 **New in Phase 11c, found while fixing §6.11, and recorded rather than changed.** RFC
 2812 5.1 writes `366 RPL_ENDOFNAMES "<channel> :End of NAMES list"` — no forward slash.
@@ -1031,6 +1049,13 @@ Phase 11b's own reasoning for `317`'s trailing text (§5.2) applies almost verba
 is recorded there: the trade is a hypothetical reader of decoration against a concrete
 reader who matches it, and here the concrete reader is the RFC's own literal. It
 belongs to whoever reads this next, with the decision stated rather than assumed.
+
+**Fixed: the decision went to the RFC's literal.** The §5.2 trade (a
+hypothetical reader of decoration against a concrete reader who matches it)
+resolves here for the RFC: the concrete reader matching `"End of NAMES list"`
+is every client string table built from the RFC, and nothing in the tree
+showed a client matching the `/NAMES` spelling. All three emission sites and
+their twenty-one assertions now carry the literal.
 
 ## 7. `005` completeness
 
@@ -1072,8 +1097,8 @@ reader of the code should know it is deliberate.
 - **A `JOIN` key argument is accepted and ignored.** `JOIN #chan <key>` is
   grammatical per RFC 2812 3.3.1; since `+k` is never evaluated there is no key to
   check it against, so 475 cannot arise.
-- **Ban masks are not validated.** §6.6. `+b` is the one channel mode this node
-  evaluates, and it evaluates the mask as an opaque string.
+- **Ban masks are validated minimally.** §6.6. Masks with bytes that can never
+  match (C0, space, DEL, comma) are 476; everything else stores as before.
 - **SETNAME/AWAY/INVITE notifications are node-local and say so on the wire.**
   They are channel-scoped assertions, emitted node-local only (NOT FORWARDED):
   on a mesh, members on other nodes keep burst-time values until the next
@@ -1150,10 +1175,18 @@ phase.
 | `366`'s trailing text recorded as a deviation | **new finding** — §6.14 | — |
 | `482` for `REGISTER`/`UNREGISTER` restated as *the numeric is wrong, not the field*, and blocked on §6.7 | §6.13 — recorded, not changed | — |
 
+### 10.4 December convergence batch
+
+| Change | Kind | Test |
+|---|---|---|
+| `VERSION` answers `351`, pre-reg with `*`, foreign masks 402 | gap with a client-visible symptom — §6.9 | `test_serverinfo.c` §7 + the 6c verb list |
+| `476` for masks with unmatchable bytes, before capacity | gap with a client-visible symptom — §6.6 | `test_banlist.c` §6d + the 6c absent-list |
+| `366` trailing text becomes the RFC's literal on all three sites | text — §6.14 | the twenty-one corrected needles |
+
 ## 11. What this document does not claim
 
 - **It is not a claim of full conformance.** Fourteen findings are recorded in §6 —
-  ten open, two fixed, two partly fixed — and the six deviations in §5; a server with
+  four open, eight fixed, one partly fixed, one N/A — and the six deviations in §5; a server with
   all of them closed would still not be conformant to RFC 2812 section 3's "All
   commands described in this section MUST be implemented", which this node departs
   from deliberately in the operator, TRACE, STATS and diagnostics families.
@@ -1172,10 +1205,10 @@ phase.
   scope and §7 is the boundary.
 - **The "Here" column is about emission, not correctness.** A numeric marked `E` is
   emitted; whether its field list is right is the last column's job and, where the
-  answer is "no", §5 or §6 says so. Eight rows are `E` and deviate in some way:
-  `256`, `302`, `324`, `368`, `432` in §5, plus `366` (its trailing text,
-  §6.14) and `482`, whose field-list deviation is one site out of several and is in
-  §6. `303` was on that list until Phase 11c, and `317` until #671; neither is any more.
+  answer is "no", §5 or §6 says so. Seven rows are `E` and deviate in some way:
+  `256`, `302`, `324`, `368`, `432` in §5, plus `482`, whose field-list deviation is one site out of several and is in
+  §6. `366` was on that list until this batch (its trailing text, §6.14),
+  `303` until Phase 11c, and `317` until #671; none is any more.
 - **It is a snapshot of `src/` at this commit.** A numeric added in a later phase
   does not appear here, and the check-skips and CI gates do not read this file — a
   stale row is invisible to the build.

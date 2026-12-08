@@ -582,7 +582,7 @@ int main(void)
     {
         static const char *const verbs[] = {
             "WHO",  "WHOIS",  "ISON",   "LIST",  "AWAY",  "INVITE", "MOTD",
-            "LUSERS", "ADMIN", "INFO",  "USERHOST", "KNOCK"
+            "LUSERS", "ADMIN", "INFO",  "USERHOST", "KNOCK", "VERSION"
         };
 
         for (size_t i = 0; i < sizeof verbs / sizeof verbs[0]; i++) {
@@ -597,6 +597,48 @@ int main(void)
         }
     }
 
+    /* =======================================================================
+     * 7. VERSION: 351 with the single version, the node name, and no debuglevel
+     * ==================================================================== */
+    from = mark(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "VERSION") == 0, "tc_send failed");
+    end = mark(&alice);
+    expect_in_window(&alice, from, end, "351 for VERSION",
+                     ":" BIN_NAME " 351 alice " VERSION " " BIN_NAME
+                     " :Federated modern-spec IRC server in C\r\n");
+    /* A mask naming this node answers the same (the LUSERS rule); a foreign
+     * mask is 402 with no 351, byte-identical to ADMIN's refusal. */
+    from = mark(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "VERSION " BIN_NAME) == 0, "tc_send failed");
+    end = mark(&alice);
+    expect_in_window(&alice, from, end, "351 for a self mask",
+                     ":" BIN_NAME " 351 alice " VERSION " " BIN_NAME
+                     " :Federated modern-spec IRC server in C\r\n");
+    from = mark(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "VERSION other.example") == 0,
+                 "tc_send failed");
+    end = mark(&alice);
+    expect_in_window(&alice, from, end, "402 for VERSION's mask",
+                     ":" BIN_NAME " 402 alice other.example :No such server: "
+                     BIN_NAME " cannot reach other.example\r\n");
+    expect_absent_in_window(&alice, from, end, "the foreign-mask VERSION",
+                            " 351 ");
+    /* Pre-registration: clients send VERSION on connect, so it answers with
+     * "*" for the missing nick rather than 451. Fresh client, so the first
+     * line in its buffer is the 351 -- no window needed. */
+    {
+        test_client_t pre;
+
+        tc_init(&pre);
+        TF_CHECK_MSG(tc_connect(&pre, node.port) == 0,
+                     "pre-registration connect failed");
+        TF_CHECK_MSG(tc_send(&pre, "VERSION") == 0, "pre-reg VERSION failed");
+        TF_CHECK_MSG(tc_expect(&pre, ":" BIN_NAME " 351 * " VERSION " "
+                               BIN_NAME " :Federated modern-spec IRC server "
+                               "in C\r\n", T_IO_MS) == 0,
+                     "no pre-registration 351:\n%s", tc_buffer(&pre));
+        tc_close(&pre);
+    }
     /* =======================================================================
      * The node's own accounting
      * ==================================================================== */

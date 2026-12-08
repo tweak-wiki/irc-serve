@@ -612,7 +612,7 @@ void send_names_list(server_t *s, conn_t *dst, const chan_t *ch)
 void send_end_of_names(server_t *s, conn_t *dst, const char *channel)
 {
     (void)reply(s, dst, "366", (const char *const[]){ channel }, 1,
-                "End of /NAMES list");
+                "End of NAMES list");
 }
 
 /* ---------------------------------------------------------------------------
