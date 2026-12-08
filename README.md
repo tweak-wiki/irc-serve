@@ -32,15 +32,15 @@ into a temporary one that clears on the next resync.
 
 ## Status
 
-**A working server, released as [v1.0.2](https://github.com/tweak-wiki/irc-serve/releases/tag/v1.0.2).
+**A working server, released as [v1.0.3](https://github.com/tweak-wiki/irc-serve/releases/tag/v1.0.3).
 161 tests, 0 skipped, 0 open code-scanning alerts, 0 required third-party dependencies.**
 
 `irc-serve --help` prints the version — one definition, in `src/core/server.h`,
 which CMake, the packaging and every report of it read; `test_version_truth`
 fails the build if any copy disagrees. Tags follow `vX.Y.Z`; the newest is
-`v1.0.2` — the audit pass (fed-notify over-read, secret scope, writer wake
-counts), test hygiene, and distribution groundwork (Docker image, SBOM,
-native packages) on the 1.0.1 line, verified live on a two-node staging mesh.
+`v1.0.3` — clean flood closes, the compliance batch (VERSION, 476, 366 text),
+SHA-256 vectors and dead-helper deletion on the 1.0.2 line, verified live on
+a two-node staging mesh.
 
 | | |
 |---|---|
@@ -329,14 +329,14 @@ Download the tarball for your platform from the
 (`irc-serve-<version>-<os>-<arch>.tar.gz`), then verify and run:
 
 ```sh
-tar xzf irc-serve-1.0.2-linux-amd64.tar.gz
-cd irc-serve-1.0.2-linux-amd64
+tar xzf irc-serve-1.0.3-linux-amd64.tar.gz
+cd irc-serve-1.0.3-linux-amd64
 
 # integrity: checks every asset against the aggregated list
 sha256sum -c SHA256SUMS
 
 # authenticity: the tarball was built by GitHub Actions, provably
-gh attestation verify irc-serve-1.0.2-linux-amd64.tar.gz --owner tweak-wiki
+gh attestation verify irc-serve-1.0.3-linux-amd64.tar.gz --owner tweak-wiki
 
 ./irc-serve 6667
 ```
@@ -348,11 +348,11 @@ fails the build otherwise). TLS is compiled in — there is no `notls` build.
 Docker (`ghcr.io/tweak-wiki/irc-serve`, distroless, non-root, TLS baked in):
 
 ```sh
-docker pull ghcr.io/tweak-wiki/irc-serve:1.0.2
-docker run -p 6667:6667 -p 6697:6697 ghcr.io/tweak-wiki/irc-serve:1.0.2
+docker pull ghcr.io/tweak-wiki/irc-serve:1.0.3
+docker run -p 6667:6667 -p 6697:6697 ghcr.io/tweak-wiki/irc-serve:1.0.3
 ```
 
-Each release is tagged `latest`, `1.0.2`, `1.0`, and `1`; pre-releases ship
+Each release is tagged `latest`, `1.0.3`, `1.0`, and `1`; pre-releases ship
 only their exact version, never `latest`.
 
 ## Run
