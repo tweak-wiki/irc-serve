@@ -219,8 +219,8 @@ static void resume_drop_at(server_t *s, size_t idx)
 /* The window matching `c`, or NULL. EXPIRY IS DECIDED HERE and not in the
  * caller, for the reason fed_nickreg_sweep()'s throttle gives: "is this window
  * still a window" is a question about the store's contents rather than about the
- * caller, and answering it in one place is what keeps resume_take() and
- * resume_window_for() from disagreeing about the same entry.
+ * caller, and answering it in one place is what keeps every consumer of a
+ * found window meaning the same thing by it.
  *
  * AN EXPIRED MATCH IS NEITHER RETURNED NOR CONSUMED HERE. The alternative --
  * dropping it inside the lookup -- would make a finder free the thing it was
@@ -228,39 +228,6 @@ static void resume_drop_at(server_t *s, size_t idx)
  * tick, and resume_apply() refuses those out loud; a window the sweep has not
  * reached yet is simply not returned.
  */
-/* The const half of resume_find(), and the reason it is a function rather than a
- * parameter: resume_window_for() is a predicate, and a predicate that could write
- * is not a predicate. Everything it does is the same comparison, and the only
- * difference is the two consts. */
-static const struct resume_window *resume_find_const(const server_t *s,
-                                                    const conn_t *c,
-                                                    uint64_t now_ms)
-{
-    size_t i;
-
-    if (s == NULL || s->resume_windows == NULL || c == NULL) {
-        return NULL;
-    }
-    for (i = 0; i < s->nresume_used; i++) {
-        const struct resume_window *w = &s->resume_windows[i];
-
-        /* Nickname/host comparisons fold via chan_same_name() (issue #212): one
-         * ASCII fold for the node, not one per store. */
-        if (!chan_same_name(w->nick, c->nick) || !chan_same_name(w->ident, c->user) ||
-            !chan_same_name(w->host, c->host) ||
-            !chan_same_name(w->account, c->account)) {
-            continue;
-        }
-        if (now_ms < w->dropped_ms || (now_ms - w->dropped_ms) >= s->resume_window_ms) {
-            return NULL;
-        }
-        if (w->retired_ms != 0u) {
-            return NULL; /* retired: present, not resumable */
-        }
-        return w;
-    }
-    return NULL;
-}
 
 static struct resume_window *resume_find(server_t *s, const conn_t *c,
                                          uint64_t now_ms)
@@ -278,9 +245,9 @@ static struct resume_window *resume_find(server_t *s, const conn_t *c,
             !chan_same_name(w->account, c->account)) {
             continue;
         }
-        /* EXPIRY IS DECIDED HERE, with the same subtraction resume_find_const()
-         * uses: a live window past its bound is not returned, so
-         * resume_apply() never sees one. A RETIRED tombstone IS returned --
+        /* EXPIRY IS DECIDED HERE: a live window past its bound is not
+         * returned, so resume_apply() never sees one. A RETIRED tombstone
+         * IS returned --
          * the sweep left it precisely so the caller can refuse it out loud
          * instead of missing it silently -- and a FUTURE-stamped window is
          * live (#323): only now >= dropped can be aged out. */
@@ -460,39 +427,6 @@ void resume_note(server_t *s, const conn_t *c, uint64_t now_ms)
     printf("[observable] session_resume_note: nick=%s ident=%s chans=%zu%s\n",
            w->nick, w->ident, w->nchans,
            (w->dropped_chans > 0u) ? " detail=CHANS_DROPPED" : "");
-}
-
-/* ---------------------------------------------------------------------------
- * resume_window_for() -- the predicate, and it does NOT consume
- * ---------------------------------------------------------------------------
- */
-const struct resume_chan *resume_window_for(const server_t *s, const conn_t *c,
-                                            uint64_t now_ms, size_t *count_out)
-{
-    /* resume_find() TAKES A NON-CONST server_t and this predicate is const, which
-     * is a real mismatch rather than a formality: find() does not write, but its
-     * signature is shared with resume_apply() which does, and casting the const
-     * away to share it would be a lie the type system is right to refuse.
-     *
-     * THE FIX IS A CONST FINDER, and it is a separate small function rather than
-     * a flag on the shared one: a `mutable` parameter is a boolean that says
-     * "trust me", and this function's whole contract is that asking whether a
-     * window exists changes nothing. The duplication is the loop, which is five
-     * lines, and the alternative -- making the predicate take a non-const server
-     * and trusting every caller not to write -- is a worse contract for a
-     * question every caller asks. */
-    const struct resume_window *w = resume_find_const(s, c, now_ms);
-
-    if (count_out != NULL) {
-        *count_out = 0u;
-    }
-    if (w == NULL) {
-        return NULL;
-    }
-    if (count_out != NULL) {
-        *count_out = w->nchans;
-    }
-    return w->chans;
 }
 
 /* ---------------------------------------------------------------------------

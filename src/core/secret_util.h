@@ -83,9 +83,4 @@ void secret_hash_password(const unsigned char salt[SECRET_SALT_LEN],
                           const char *password,
                           unsigned char out[SECRET_HASH_LEN]);
 
-/* ASCII-folded, constant-time compare: an account name is a nickname in every
- * client that displays one, and RFC 2812 2.3.1 says nicknames compare
- * case-insensitively. A fixed walk over the longer input, no early return. */
-int secret_folded_eq(const char *a, const char *b);
-
 #endif /* IRC_SECRET_UTIL_H */

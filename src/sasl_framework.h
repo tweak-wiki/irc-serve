@@ -229,13 +229,8 @@ sasl_state_t sasl_step(sasl_ctx_t *ctx, const char *server_data, size_t len,
 #define SASL_ERR_PAYLOAD   (-3)  /* not base64, or not three NUL-separated fields */
 #define SASL_ERR_CREDENTIAL (-4) /* a well-formed credential that does not verify */
 
-/* Force the context to SASL_ABORTED (a client sent AUTHENTICATE *, which is how
- * a client abandons the exchange) or SASL_FAILED, recording `error_code`. */
-sasl_state_t sasl_abort(sasl_ctx_t *ctx, int error_code);
+/* Force the context to SASL_FAILED, recording `error_code`. */
 sasl_state_t sasl_fail(sasl_ctx_t *ctx, int error_code);
-
-/* Read-only current state. */
-sasl_state_t sasl_get_state(const sasl_ctx_t *ctx);
 
 /* Drive the whole observable lifecycle over an in-memory store: a correct PLAIN
  * credential reaches COMPLETED, a wrong password reaches FAILED, an unknown

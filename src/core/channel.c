@@ -1593,16 +1593,3 @@ int server_topic_restore(server_t *s, chan_t *ch)
            ch->name, strlen(ch->topic), s->ntopics);
     return 1;
 }
-
-size_t server_topic_count(const server_t *s)
-{
-    return (s != NULL) ? s->ntopics : 0u;
-}
-
-const chan_topic_t *server_topic_at(const server_t *s, size_t i)
-{
-    if (s == NULL || i >= s->ntopics) {
-        return NULL;
-    }
-    return &s->topics[i];
-}

@@ -316,28 +316,3 @@ void secret_hash_password(const unsigned char salt[SECRET_SALT_LEN],
     /* The tail of the password may still sit in the context's block. */
     secret_wipe(&ctx, sizeof ctx);
 }
-
-int secret_folded_eq(const char *a, const char *b)
-{
-    size_t la = (a != NULL) ? strlen(a) : 0u;
-    size_t lb = (b != NULL) ? strlen(b) : 0u;
-    size_t n = (la > lb) ? la : lb;
-    size_t i;
-    unsigned diff = (la != lb) ? 1u : 0u;
-
-    /* Constant-time: a fixed walk over the longer input, no early return, so
-     * the comparison cost does not reveal the matching prefix or the length. */
-    for (i = 0u; i < n; i++) {
-        char ca = (i < la) ? a[i] : (char)0;
-        char cb = (i < lb) ? b[i] : (char)0;
-
-        if (ca >= 'A' && ca <= 'Z') {
-            ca = (char)(ca - 'A' + 'a');
-        }
-        if (cb >= 'A' && cb <= 'Z') {
-            cb = (char)(cb - 'A' + 'a');
-        }
-        diff |= (unsigned)(ca ^ cb);
-    }
-    return diff == 0u;
-}

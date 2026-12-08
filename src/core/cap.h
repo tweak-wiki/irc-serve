@@ -302,11 +302,6 @@
  * place a client learns what to try instead. */
 #define RPL_SASLMECHS "908"
 
-/* Initialise `c`'s capability state. conn_new() gets this right for free because
- * it callocs, and it is here so that a caller which already has a conn_t can say
- * so explicitly. Idempotent. */
-void cap_init(conn_t *c);
-
 /* Is `name` a capability THIS BUILD knows about at all? Distinct from
  * cap_available(), which also asks whether this NODE can do it right now: a
  * capability this build has never heard of is answered 410, and one this build
