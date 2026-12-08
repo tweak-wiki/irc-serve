@@ -247,6 +247,10 @@ irc_add_integration_test(test_flood_rate test_flood_rate.c)
 # legit netburst is absorbed, a back-to-back flood is capped.
 irc_add_integration_test(test_flood_peer test_flood_peer.c)
 
+# #776: a flooded connection ends with FIN, never RST -- the reaper drains
+# unread received bytes before close so the queued 417 survives. N=0 + N=4.
+irc_add_integration_test(test_flood_close_clean test_flood_close_clean.c)
+
 # #282: the two writer interactions with no N=4 coverage -- TLS pending-drain
 # under writers (byte-exact PONG oracle; TSan is the race oracle) and
 # 417-flush-deferred-to-writers (417 before close plus a short pump).

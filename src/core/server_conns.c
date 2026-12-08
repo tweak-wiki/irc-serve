@@ -367,6 +367,34 @@ void server_close_conn(server_t *s, int fd)
     printf("[observable] conn_reaped: fd=%d nick=%s nicks=%zu\n", fd,
            (c->nick[0] != '\0') ? c->nick : "-", server_nick_count(s));
 
+    /* Drain unread received bytes before close, or the close sends RST and the
+     * peer loses whatever it had not read yet -- including a 417 queued
+     * behind a flood backlog (#776: the mark stops all reads, so a flooder's
+     * megabytes sit unread while the reason waits behind kilobytes of PONGs).
+     * Nonblocking with a cap, so a streaming sender cannot stall the tick;
+     * anything arriving after the drain is a microscopic race, not a certain
+     * RST. Raw recv is enough (TLS state frees below in conn_free); only the
+     * kernel buffer must be empty for a FIN. */
+    {
+        /* 1 MiB: four times the write-queue cap, so a full backlog plus its
+         * unread flood always fits, and a firehose cannot hold the loop. */
+        size_t left = (size_t)1024u * (size_t)1024u;
+
+        for (;;) {
+            char drop[4096];
+            size_t want = (left < sizeof drop) ? left : sizeof drop;
+            ssize_t n;
+
+            if (left == 0u) {
+                break;
+            }
+            n = recv(fd, drop, want, MSG_DONTWAIT);
+            if (n <= 0) {
+                break; /* EAGAIN, EOF, error: nothing more to discard */
+            }
+            left -= (size_t)n;
+        }
+    }
     close(fd);
     s->n_closed++;
     conn_free(c);
