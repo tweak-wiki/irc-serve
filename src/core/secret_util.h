@@ -43,9 +43,10 @@ int secret_const_time_eq(const unsigned char *a, const unsigned char *b,
  * stores (sasl_framework.c's credential store and account_store.c's registry)
  * keep salted hashes on the heap and never the passwords, and that needs a
  * hash in a build that links nothing beyond libc. One copy rather than two,
- * so a hash fix cannot land in one store and miss the other. Test vector:
- * "abc" -> ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61
- * f20015ad (checked by inspection, not by a test). */
+ * so a hash fix cannot land in one store and miss the other. Test vectors in
+ * tests/protocol/test_sha256.c pin "abc" -> ba7816bf 8f01cfea 414140de
+ * 5dae2223 b00361a3 96177a9c b410ff61 f20015ad plus the empty, two-block and
+ * megabyte cases. */
 #define SECRET_HASH_LEN 32u
 #define SECRET_SALT_LEN 16u
 
