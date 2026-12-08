@@ -46,7 +46,7 @@ class IrcServe < Formula
   # actual release asset, never invented. The version-bump PR updates the
   # version, url and sha256 together (spec: Version bump).
   url "https://github.com/tweak-wiki/irc-serve/archive/refs/tags/v1.0.4.tar.gz"
-  sha256 "5cf0a79e16c1b7e20aec0994003c87fcd001c2f9db1fca36a2d0ad49de9acc06"
+  sha256 "e1d78b7f9889fc82371950b0203cf77aa1166ab894c9736bef2729f47b841e82"
 
   # The repository's LICENSE is the AGPL v3 text verbatim and NOTICE says "either
   # version 3 of the License, or (at your option) any later version", so the

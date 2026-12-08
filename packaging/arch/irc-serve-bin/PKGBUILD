@@ -2,11 +2,11 @@
 # irc-serve-bin: the release binary, no build. For the source build see the
 # sibling packaging/arch/PKGBUILD (package irc-serve, builds from git).
 #
-# The tarball and hash below are the actual v1.0.3 GitHub release assets
+# The tarball and hash below are the actual v1.0.4 GitHub release assets
 # (hashed from the download, never invented); the version-bump PR updates all
 # three of pkgver, source and sha256sums together.
 pkgname=irc-serve-bin
-pkgver=1.0.3
+pkgver=1.0.4
 pkgrel=1
 pkgdesc="Federated modern-spec IRC server in C — prebuilt release binary"
 # Only x86_64: the release publishes a linux-amd64 tarball and no linux-arm64
@@ -19,7 +19,7 @@ license=('AGPL-3.0-or-later')
 # the source PKGBUILD which builds -DWITH_TLS=OFF.
 depends=('glibc' 'openssl')
 source=("irc-serve-${pkgver}-linux-amd64.tar.gz::https://github.com/tweak-wiki/irc-serve/releases/download/v${pkgver}/irc-serve-${pkgver}-linux-amd64.tar.gz")
-sha256sums=('de2ae5049e34778e7122bbdefd7a0574224386a5c1b8a29fd7ea50c7b01d3308')
+sha256sums=('2d68d1ae2c7871bd43f4eed3e584d1fb19c57cca5c9d38341aa66a719ea24f67')
 
 package() {
   install -Dm755 "irc-serve-${pkgver}-linux-amd64/irc-serve" "${pkgdir}/usr/bin/irc-serve"
