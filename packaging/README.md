@@ -1,6 +1,6 @@
 # packaging/ -- irc-serve for Debian, Fedora, Arch and Homebrew
 
-The project publishes releases now: `v1.0.3` carries `irc-serve-<ver>-<os>-<arch>.tar.gz`
+The project publishes releases now: `v1.0.4` carries `irc-serve-<ver>-<os>-<arch>.tar.gz`
 assets (GOOS-GOARCH spellings) plus `SHA256SUMS` and build attestations. The formats
 below consume those assets where they can and build from git where they must.
 
