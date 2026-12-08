@@ -171,12 +171,11 @@ struct burst_shadow;
  * system -- Phase 6 owns that, and it will want a real version/identity
  * surface -- it is the single constant the Phase 3 numerics need.
  *
- * 1.0.3: the flood close is a FIN (receive-drain before close, #776), plus
- * the compliance batch (VERSION verb, 476 mask check, RFC 366 text, #778),
- * SHA-256 vectors and dead-helper deletion. Wire-visible: one new verb, one
- * new numeric, one text literal, clean flood closes. Federates only with
- * 1.0.3 -- the FEDERATE handshake still exact-matches, as before. */
-#define IRC_SERVE_VERSION "irc-serve-1.0.3"
+ * 1.0.4: local MODE -b replies un-inverted (#792: unknown masks 368, known
+ * masks echo; the list mutation was always right). No other wire change.
+ * Federates only with 1.0.4 -- the FEDERATE handshake still exact-matches,
+ * as before. */
+#define IRC_SERVE_VERSION "irc-serve-1.0.4"
 
 /* Issue #173: the federation secret bound. The DOCUMENTED bound lives in
  * federation/link.h (why 128, why refused-not-truncated); this is the same
