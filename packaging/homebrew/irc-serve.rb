@@ -40,12 +40,12 @@ class IrcServe < Formula
   # header out of. packaging/arch/PKGBUILD derives its pkgver with sed because
   # makepkg does run inside the unpacked source; this cannot. Hence the two checks
   # above instead of one sed.
-  version "1.0.3"
+  version "1.0.4"
 
-  # The v1.0.3 tag tarball, pinned by hash -- downloaded and hashed from the
+  # The v1.0.4 tag tarball, pinned by hash -- downloaded and hashed from the
   # actual release asset, never invented. The version-bump PR updates the
   # version, url and sha256 together (spec: Version bump).
-  url "https://github.com/tweak-wiki/irc-serve/archive/refs/tags/v1.0.3.tar.gz"
+  url "https://github.com/tweak-wiki/irc-serve/archive/refs/tags/v1.0.4.tar.gz"
   sha256 "5cf0a79e16c1b7e20aec0994003c87fcd001c2f9db1fca36a2d0ad49de9acc06"
 
   # The repository's LICENSE is the AGPL v3 text verbatim and NOTICE says "either
