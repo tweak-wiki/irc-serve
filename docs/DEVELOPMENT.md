@@ -148,15 +148,17 @@ lookup rather than an archaeology exercise.
 <!-- BEGIN GENERATED: rollback-table (scripts/gen-rollback-table.py; `make docs`) -->
 | Tag | Kind | Commit | Subject |
 |---|---|---|---|
-| `v0.1.0-preserved` | tag | `738f254` | Preserve prior work, correct docs, and adopt a federation-native design (#84) |
-| `v0.2.0-tokenizer` | tag | `8d8c416` | Phase 1: message tokenizer, tag format, nick charset rule (#87) |
-| `v0.3.0-core` | tag | `e958ea9` | Phase 2: server core - poll loop, conn_t framing, registries (#89) |
-| `v0.4.0-registration` | tag | `cbb1d16` | feat(core): registration, 001-005 numerics, and the reply() invariant (#90) |
-| `v0.5.0-channels` | tag | `7d0fe4b` | Phase 4: channels, final struct shapes, and the single-writer rule (#96) |
-| `v0.6.0-docs` | tag | `5291c85` | docs: traefik-style README, CONTRIBUTING, SECURITY, and a runner-script fix (#95) |
-| `v0.7.0-messaging` | tag | `acdaf65` | feat(core): PRIVMSG, NOTICE, WHO, WHOIS, ISON, AWAY - the working-server line (#99) |
-| `backup-before-claude-rewrite-2` | commit | `8bf5bdd` | Merge pull request #116 from TheFirstIstari/ci/test_fed_resync-fix |
-| `backup-before-claude-rewrite-3` | commit | `14d64cd` | Merge pull request #118 from TheFirstIstari/phase/10-ircv3 |
+| `v0.1.0-preserved` | tag | `6d2eae5` | Preserve prior work, correct docs, and adopt a federation-native design (#84) |
+| `v0.2.0-tokenizer` | tag | `65e478e` | Phase 1: message tokenizer, tag format, nick charset rule (#87) |
+| `v0.3.0-core` | tag | `598378f` | Phase 2: server core - poll loop, conn_t framing, registries (#89) |
+| `v0.4.0-registration` | tag | `1e96e85` | feat(core): registration, 001-005 numerics, and the reply() invariant (#90) |
+| `v0.5.0-channels` | tag | `8baffeb` | Phase 4: channels, final struct shapes, and the single-writer rule (#96) |
+| `v0.6.0-docs` | tag | `325a648` | docs: traefik-style README, CONTRIBUTING, SECURITY, and a runner-script fix (#95) |
+| `v0.7.0-messaging` | tag | `bd21d5a` | feat(core): PRIVMSG, NOTICE, WHO, WHOIS, ISON, AWAY - the working-server line (#99) |
+| `v0.8.0-federation` | tag | `aa3b2a3` | Merge pull request #665 from tweak-wiki/chore/release-0.8.0 |
+| `v1.0.0` | tag | `78e7fc8` | Merge pull request #755 from tweak-wiki/chore/release-1.0.0 |
+| `v1.0.1` | commit | `12b7ce4` | Merge pull request #763 from tweak-wiki/chore/release-1.0.1 |
+| `v1.0.2` | tag | `1c591fb` | Merge pull request #771 from tweak-wiki/chore/release-1.0.2 |
 <!-- END GENERATED: rollback-table -->
 
 **THE TABLE IS GENERATED, and `make docs` rewrites it.** It used to be a fenced
