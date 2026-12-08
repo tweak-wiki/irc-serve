@@ -336,10 +336,23 @@ int main(void)
     /* =======================================================================
      * 3. THE LIST IS READ FROM THE NODE'S STATE, NOT REBUILT FROM THE COMMAND
      * ==================================================================== */
-    (void)drain(&alice);
+    from = drain(&alice);
     TF_CHECK_MSG(tc_send(&alice.c, "MODE " BAN_CHAN " -b *!*@10.9.9.1") == 0,
                  "MODE -b <mask> failed");
-    (void)drain(&alice);
+    end = drain(&alice);
+    /* #792: the removal of a mask that IS set echoes the MODE, and the
+     * removal of one that is NOT set answers 368 -- the old code had the two
+     * replies swapped (the list mutation was always right, which is why the
+     * list assertions below never caught it). */
+    expect_in_window(&alice, from, end, "MODE echo for a removed mask",
+                     ":alice!alice@127.0.0.1 MODE #BANME -b *!*@10.9.9.1\r\n");
+    from = drain(&alice);
+    TF_CHECK_MSG(tc_send(&alice.c, "MODE " BAN_CHAN " -b *!*@10.9.9.9") == 0,
+                 "MODE -b <unknown> failed");
+    end = drain(&alice);
+    expect_in_window(&alice, from, end, "368 for a mask that is not set",
+                     ":" BIN_NAME " 368 alice #BANME *!*@10.9.9.9 "
+                     ":Ban mask is not set on this channel\r\n");
     from = drain(&alice);
     TF_CHECK_MSG(tc_send(&alice.c, "MODE " BAN_CHAN " +b") == 0, "MODE +b query failed");
     end = drain(&alice);

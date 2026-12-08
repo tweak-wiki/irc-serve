@@ -926,7 +926,10 @@ void handle_mode(server_t *s, conn_t *c, const message_t *m)
                  * hiding one inside the other makes both harder to find. */
                 (void)chan_mode_set(ch, 'b', 1);
             } else {
-                if (chan_ban_remove(ch, effective) != 0) {
+                /* chan_ban_remove() answers 1 for removed and 0 for not-found, the
+                 * same convention federation/state.c's -b caller already tests; the
+                 * old `!= 0` here echoed unknown masks and 368'd known ones (#792). */
+                if (chan_ban_remove(ch, effective) == 0) {
                     (void)reply(s, c, "368",
                                 (const char *const[]){ ch->name, effective }, 2,
                                 "Ban mask is not set on this channel");
