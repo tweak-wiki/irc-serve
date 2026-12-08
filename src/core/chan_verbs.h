@@ -77,7 +77,7 @@
  * queues a 322 per channel and a bare NAMES a whole roster per channel, so an
  * uncapped walk turns one line into up to SERVER_MAX_CHANNELS replies inside
  * one tick. Past this the walk stops and the close carries the flag (#660:
- * "End of LIST (truncated)", or the last 366 as "End of /NAMES list
+ * "End of LIST (truncated)", or the last 366 as "End of NAMES list
  * (truncated)"), with a `list_truncated`/`names_truncated` observable saying
  * so -- the same shape as WHO's WHO_MASK_MAX truncation. */
 #define CHAN_ENUM_MAX 64

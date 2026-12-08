@@ -19,5 +19,6 @@
 void handle_lusers(server_t *s, conn_t *c, const message_t *m);
 void handle_admin(server_t *s, conn_t *c, const message_t *m);
 void handle_info(server_t *s, conn_t *c, const message_t *m);
+void handle_version(server_t *s, conn_t *c, const message_t *m);
 
 #endif /* IRC_CORE_COMMANDS_INFO_H */

@@ -1042,6 +1042,20 @@ chan_ban_verdict_t chan_ban_add(chan_t *ch, const char *mask)
     if (strlen(mask) > (size_t)CHAN_MAX_BAN) {
         return CHAN_BAN_TOO_LONG;
     }
+    /* Unmatchable bytes, after length (an over-long mask keeps its 417
+     * whatever it contains) and before capacity (a malformed mask must not
+     * consume a list slot). Space and comma survive the caller's strip; C0
+     * and DEL should not reach here stripped, and are refused anyway because
+     * this is the choke point and must not trust callers. */
+    {
+        const unsigned char *p = (const unsigned char *)mask;
+
+        for (; *p != '\0'; p++) {
+            if (*p <= 0x20u || *p == 0x7Fu || *p == (unsigned char)',') {
+                return CHAN_BAN_BADMASK;
+            }
+        }
+    }
     /* THE CAP, AND IT WAS NOT HERE. Phase 11's RFC 2812 sweep found this while
      * checking whether the ban-list-full refusal was reachable at all, and it was
      * not: `bcap` was doubled on demand with nothing comparing `nbans` against

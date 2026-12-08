@@ -250,7 +250,7 @@ static const char *since(const test_client_t *c, size_t mark)
  *     on a channel where bob is not a member at all.
  *   - A 353 and its 366 terminator BOTH name the channel and both end in a
  *     trailing parameter, so searching for "<#chan> :" finds the terminator as
- *     readily as the roster and hands back the words "End of /NAMES list".
+ *     readily as the roster and hands back the words "End of NAMES list".
  *   - This node renders 353's trailing text WITHOUT the leading colon (reply()'s
  *     own rendering, which the whole suite already depends on), so a helper that
  *     looked for the colon RFC 2812 2.4.5 shows would find no roster at all.

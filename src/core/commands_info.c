@@ -296,7 +296,7 @@ void handle_admin(server_t *s, conn_t *c, const message_t *m)
 static const char *const k_info[] = {
     "- " NODE_NETWORK ": a federation-native IRC node, running " IRC_SERVE_VERSION ".",
     "- client commands: the 4.1 MUST set, plus WHO WHOIS ISON LIST AWAY INVITE",
-    "  MOTD LUSERS ADMIN INFO USERHOST KNOCK from 4.2. Unknown verbs are 421.",
+    "  MOTD LUSERS ADMIN INFO USERHOST KNOCK VERSION from 4.2. Unknown verbs are 421.",
     "- channels: JOIN PART TOPIC NAMES LIST KICK MODE, on origin-owned channels",
     "  with the single-writer rule; a state change on a channel this node cannot",
     "  route to is 437.",
@@ -323,5 +323,28 @@ void handle_info(server_t *s, conn_t *c, const message_t *m)
     (void)reply(s, c, "374", NULL, 0, "End of /INFO list");
     printf("[observable] info: nick=%s lines=%zu\n", c->nick,
            sizeof k_info / sizeof k_info[0]);
+}
+
+void handle_version(server_t *s, conn_t *c, const message_t *m)
+{
+    const char *mid[2];
+
+    /* Masks must name this node (the LUSERS rule): answering with our
+     * version for a server the client did not ask about would be this
+     * node's numbers for someone else's question. */
+    for (int i = 0; i < m->nparams; i++) {
+        if (server_mask_is_self(s, m->params[i]) == 0) {
+            (void)refuse_foreign_server(s, c, "VERSION", m->params[i]);
+            return;
+        }
+    }
+    /* No debuglevel: RFC 2812 3.4.3's <version>.<debuglevel> has no second
+     * half here, and an invented ".0" would claim a build flavouring this
+     * node does not have. The version IS the single definition, so 002, 004
+     * and 351 cannot disagree. */
+    mid[0] = IRC_SERVE_VERSION;
+    mid[1] = s->name;
+    (void)reply(s, c, "351", mid, 2, "Federated modern-spec IRC server in C");
+    printf("[observable] version: nick=%s\n", c->nick);
 }
 

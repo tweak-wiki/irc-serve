@@ -943,18 +943,24 @@ typedef enum {
      * chan_verbs.c already answers for an over-long KICK reason and what
      * reply_refused(..., "417", ...) is for. */
     CHAN_BAN_TOO_LONG,
+    /* A mask carrying bytes that can never match: C0 controls, space, DEL
+     * and comma never appear in a nick!user@host, so such a mask matches
+     * nothing by construction. 476 ERR_BADCHANMASK. UTF-8 is deliberately
+     * NOT refused here: whether it can match depends on nick validation,
+     * not on this function. */
+    CHAN_BAN_BADMASK,
     /* The list is at CHAN_MAX_BANS. 478 ERR_BANLISTFULL, and only this one. */
     CHAN_BAN_FULL,
     /* The mask did not fit the stored field, or the array could not grow. Both
      * are unreachable while the length bound above holds -- the field is
      * CHAN_MAX_BAN + 1 -- so this exists to be COUNTED rather than folded into
-     * one of the three above: a caller that answers a client with a numeric for
+     * one of the four above: a caller that answers a client with a numeric for
      * an allocation failure is reporting something the client cannot act on and
      * the operator needs to see. See chan_verbs.c's arm. */
     CHAN_BAN_NOMEM
 } chan_ban_verdict_t;
 
-/* Add a ban mask. Returns CHAN_BAN_OK on success and one of the four refusals
+/* Add a ban mask. Returns CHAN_BAN_OK on success and one of the five refusals
  * above otherwise; see the enum for which numeric each one is answered with and
  * why the distinction exists.
  *

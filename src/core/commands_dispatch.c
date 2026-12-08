@@ -239,6 +239,7 @@ static const command_t k_commands[] = {
     { "LUSERS",  handle_lusers,  0 },
     { "ADMIN",   handle_admin,   0 },
     { "INFO",    handle_info,    0 },
+    { "VERSION", handle_version, 1 },
     { "CHOPER",  handle_choper,   0 },
     /* 7/Phase 10.1: the account-registration pair, REFUSED rather than
      * unimplemented, and in the table rather than left to the 421 path for the
