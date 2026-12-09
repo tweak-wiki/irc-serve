@@ -6,7 +6,7 @@
 # %sysusers_create_compat. Only Source0 comes from the network; Source1-3 are
 # the sibling files in this directory, submitted to COPR alongside the spec.
 Name:           irc-serve
-Version:        1.0.4
+Version:        1.0.5
 Release:        1%{?dist}
 Summary:        Federated modern-spec IRC server in C
 License:        AGPL-3.0-or-later
@@ -64,6 +64,9 @@ install -D -m 644 %{SOURCE3} %{buildroot}%{_sysconfdir}/sysconfig/irc-serve
 %doc README.md NOTICE
 
 %changelog
+* Wed Dec 09 2026 TheFirstIstari <euphonium.ashe.f@gmail.com> - 1.0.5-1
+- Federation correctness batch (#789-#796, #804)
+
 * Tue Dec 08 2026 TheFirstIstari <euphonium.ashe.f@gmail.com> - 1.0.4-1
 - Local MODE -b replies un-inverted (#792)
 
