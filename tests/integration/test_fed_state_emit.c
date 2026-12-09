@@ -694,7 +694,11 @@ static void case_burst_carries_bans(void)
     (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTE 1700000000 1 1 1",
                    block);
     TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTE send failed");
-    TF_CHECK_MSG(nf_expect(&a, "fed_burst_applied: peer=" NAME_B, T_IO_MS) == 0,
+    /* installed=1 purged=1, not the bare verb: nf_expect() searches the
+     * whole buffer, so the generic needle would match b1's line and R
+     * would link before b2 landed. b2 purges the entry b1 put there and
+     * installs it again (b1 purged nothing: installed=1 purged=0). */
+    TF_CHECK_MSG(nf_expect(&a, "installed=1 purged=1 dropped=0", T_IO_MS) == 0,
                  "node A never applied P's second burst: %s", a.out);
 
     /* REPLACE: R links fresh and reads #V with the member and no ban. */
