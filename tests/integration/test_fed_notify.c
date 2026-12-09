@@ -338,6 +338,19 @@ static void case_invite_remote_user(void)
 
     setup_star(&a, &b, &c, &alice, &bob, &carol);
 
+    /* #796 refuses an invite for a nick already on the channel, so carol
+     * leaves #T -- but a bare PART also forgets her nickreg entry (#608),
+     * which would 401 the INVITE below for the wrong reason. She joins #T2
+     * after parting, whose SJOIN re-learns her at irc.c; alice seeing the
+     * PART and A logging the SJOIN are the two syncs that make the INVITE
+     * measure delivery rather than propagation. */
+    TF_CHECK_MSG(tc_send(&carol, "PART " CHAN) == 0, "carol's PART failed");
+    TF_CHECK_MSG(tc_expect(&alice, "PART " CHAN, T_IO_MS) == 0,
+                 "alice never saw carol's PART: %s", tc_buffer(&alice));
+    join_chan(&carol, "#T2");
+    TF_CHECK_MSG(nf_expect(&a, "fed_sjoin: channel=#T2 member=carol", T_IO_MS) == 0,
+                 "A never learned carol's #T2 SJOIN: %s", a.out);
+
     /* alice owns #T on A; carol is registered on C and the mesh roster holds
      * her at irc.c, so A resolves `carol@irc.c` to a route instead of 401. */
     TF_CHECK_MSG(tc_send(&alice, "INVITE carol@irc.c " CHAN) == 0,
