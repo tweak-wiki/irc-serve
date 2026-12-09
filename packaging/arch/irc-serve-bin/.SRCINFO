@@ -3,14 +3,14 @@
 # the AUR reads this file, not the PKGBUILD.)
 pkgbase = irc-serve-bin
 	pkgdesc = Federated modern-spec IRC server in C — prebuilt release binary
-	pkgver = 1.0.4
+	pkgver = 1.0.5
 	pkgrel = 1
 	url = https://github.com/tweak-wiki/irc-serve
 	arch = x86_64
 	license = AGPL-3.0-or-later
 	depends = glibc
 	depends = openssl
-	source = irc-serve-1.0.4-linux-amd64.tar.gz::https://github.com/tweak-wiki/irc-serve/releases/download/v1.0.4/irc-serve-1.0.4-linux-amd64.tar.gz
-	sha256sums = 2d68d1ae2c7871bd43f4eed3e584d1fb19c57cca5c9d38341aa66a719ea24f67
+	source = irc-serve-1.0.5-linux-amd64.tar.gz::https://github.com/tweak-wiki/irc-serve/releases/download/v1.0.5/irc-serve-1.0.5-linux-amd64.tar.gz
+	sha256sums = fa9dd3a68f4c52c97f514dd501f609952a6260b6a61a640221560aea4fb41d74
 
 pkgname = irc-serve-bin
