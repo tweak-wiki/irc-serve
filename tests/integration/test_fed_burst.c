@@ -1014,6 +1014,7 @@ static void send_hostile_burst(server_t *s, server_link_t *link)
     const char *n0[2];
     const char *n1[6];
     const char *c1[6];
+    const char *b1[2];
     const char *m1[5];
     const char *e1[4];
     char signon[24];
@@ -1046,6 +1047,13 @@ static void send_hostile_burst(server_t *s, server_link_t *link)
                               * "the allowlist closed this field" from "the field was
                               * refused". */
     c1[5] = "a topic that is fine";
+    /* #795: the `b` in the modes above is only honest beside the ban record
+     * it claims -- an honest peer always pairs them, and the receiver syncs
+     * the letter to the list it staged. Without this line the `+b` below
+     * would be testing a shape the wire no longer sends. The COMMIT counts
+     * do not move: bans are deliberately uncounted. */
+    b1[0] = CHAN_T;
+    b1[1] = "*!*@hostile.example";
     m1[0] = CHAN_T;
     m1[1] = NAME_A;
     m1[2] = NICK_A;
@@ -1061,6 +1069,8 @@ static void send_hostile_burst(server_t *s, server_link_t *link)
         fed_queue_line(s, peer, burst_fixture_stamp(s), s->name, "SBURSTN", n1, 6,
                        NULL) == 0 &&
         fed_queue_line(s, peer, burst_fixture_stamp(s), s->name, "SBURSTC", c1, 6,
+                       NULL) == 0 &&
+        fed_queue_line(s, peer, burst_fixture_stamp(s), s->name, "SBURSTB", b1, 2,
                        NULL) == 0 &&
         fed_queue_line(s, peer, burst_fixture_stamp(s), s->name, "SBURSTM", m1, 5,
                        NULL) == 0 &&
