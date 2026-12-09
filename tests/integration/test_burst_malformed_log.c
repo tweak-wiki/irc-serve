@@ -7,9 +7,10 @@
  * RENDERS, STORES or FORWARDS, and it does it with a real handshake on a real
  * socket. It has one structural gap, and it is the gap #135 was filed through:
  *
- *   Every shape in that sweep's table is a shape this node ACTS ON. The four sites
+ *   Every shape in that sweep's table is a shape this node ACTS ON. The five sites
  *   this file covers are the shapes it REFUSES -- `SBURSTN` with the wrong arity,
- *   `SBURSTC` with the wrong arity, `SBURSTM` with the wrong arity -- and on a
+ *   `SBURSTC` with the wrong arity, `SBURSTM` with the wrong arity, `SBURSTB`
+ *   with a bad mask -- and on a
  *   refusal the node prints the field it refused. `apply_nick()` logs
  *   `m->params[0]` precisely when `valid_nick()` has NOT run on it, because the
  *   shape check is the thing that failed. A sweep table entry for those shapes
@@ -25,8 +26,8 @@
  * WHY THE BURST FAMILY AND NOT ANOTHER REFUSAL
  * ===========================================================================
  * Because the burst family is the one place on the peer path where a handler
- * prints a field from the line it is refusing, at three separate sites with three
- * separate `(m->nparams > N) ? m->params[N] : "?"` guards. Three instances of one
+ * prints a field from the line it is refusing, at four separate sites with four
+ * separate `(m->nparams > N) ? m->params[N] : "?"` guards. Four instances of one
  * shape is what makes it a sweep's worth of work rather than a fix of whichever one
  * a reader happened to look at -- and a check that names `m->params[` in a `%s`
  * argument is what keeps the fourth from appearing.
@@ -340,7 +341,20 @@ int main(void)
     probe(&node, peer_fd, "SBURSTM with a marker in its member name",
           "command=SBURSTM member=- member_len=4 member_bad_bytes=1", line);
 
-    /* AND THE FOURTH SITE IS NOT REACHABLE FROM HERE, which is stated rather than
+    /* PROBE 4: SBURSTB WITH A MARKER IN ITS MASK (#795). The mask is the
+     * SECOND parameter; a control byte fails the guard with nparams == 2,
+     * so the `(m->nparams > 1)` guard passes and the PEER'S STRING is
+     * printed -- withheld as `-`, like the other three. No SBURSTC first:
+     * like probe 3, the missing current channel fails the same guard. */
+    open_burst(&node, peer_fd, 7UL);
+    stamp(block, sizeof block, PEER, 8UL);
+    (void)snprintf(line, sizeof line,
+                   "%s:" PEER "!u@h SBURSTB " CHAN " %smask\r\n", block,
+                   MARK);
+    probe(&node, peer_fd, "SBURSTB with a marker in its mask",
+          "command=SBURSTB mask=- mask_len=5 mask_bad_bytes=1", line);
+
+    /* AND THE FIFTH SITE IS NOT REACHABLE FROM HERE, which is stated rather than
      * left to a reader: `fed_burst_unhandled:` prints `m->command`, and
      * `fed_burst_verb()` tests that same string against the table before this
      * function is reached, so a peer sending a verb that is in no row never gets
