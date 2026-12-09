@@ -573,6 +573,22 @@ static void case_graceful_stop_quit(void)
                  "the departure QUIT carried a channel: %s",
                  tc_buffer(&alice));
 
+    /* #791: the clean leave schedules one fast knock instead of the ladder's
+     * dead-window base. B is gone for good here, so the knock fails and the
+     * ladder takes over from a reset budget -- the dial is the fix, the arm
+     * after it is the fallback it must not lose. */
+    TF_CHECK_MSG(nf_expect(&a, "link_retry: peer=" NAME_B " attempt=1",
+                           T_IO_MS) == 0,
+                 "node A armed no retry for the clean leave: %s", a.out);
+    /* 5625: the shipped base (90000) one full ladder below itself. The
+     * comment beside the arm derives it; a retuned base moves it. */
+    TF_CHECK_MSG(strstr(a.out, "delay_ms=5625") != NULL,
+                 "the first arm after the clean leave did not take the fast "
+                 "rung: %s", a.out);
+    TF_CHECK_MSG(nf_expect(&a, "link_dial: peer=" NAME_B, 8000) == 0,
+                 "node A did not redial inside the clean window: %s", a.out);
+    TF_CHECK_MSG(nf_expect(&a, "after=DIAL_REFUSED", T_IO_MS) == 0,
+                 "the failed fast dial did not arm the ladder: %s", a.out);
     tc_close(&alice);
     tc_close(&bob);
     TF_CHECK_MSG(nf_stop(&a) == 0, "node A did not exit cleanly");
