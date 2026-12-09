@@ -755,8 +755,10 @@ void handle_mode(server_t *s, conn_t *c, const message_t *m)
         }
 
         if (mode == 'o' || mode == 'v') {
-            struct member *target;
+            struct member *target = NULL;
+            chan_remote_t *rm = NULL;
             const char *nick;
+            unsigned flag = (mode == 'o') ? CHAN_MEMBER_OP : CHAN_MEMBER_VOICE;
 
             if (next_arg >= (size_t)m->nparams) {
                 (void)reply_refused(s, c, "MODE", NULL, "461", NULL, 0,
@@ -765,39 +767,34 @@ void handle_mode(server_t *s, conn_t *c, const message_t *m)
             }
             nick = m->params[next_arg];
             next_arg++;
-            target = chan_find_nick(ch, nick);
-            if (target == NULL) {
-                /* A peer member of THIS channel is on the channel (#606). */
-                chan_remote_t *rm = chan_remote_by_nick(ch, nick);
-                unsigned flag = (mode == 'o') ? CHAN_MEMBER_OP : CHAN_MEMBER_VOICE;
+            /* Local member, remote roster entry, or 441/401 -- bare or
+             * `nick@server` (#794). The echo below names the registry
+             * spelling either way. */
+            {
+                chan_member_where_t where =
+                    chan_verbs_member_target(s, ch, nick, &target, &rm);
 
-                if (rm == NULL) {
-                    /* 441/401 for the same reason as in KICK: "real but not here"
-                     * and "does not exist" are different facts. A MODE +o naming a
-                     * nickname that is not on the channel is a client bug, and 441
-                     * says precisely which bug. */
-                    if (server_nick_lookup(s, nick) != NULL) {
-                        (void)reply_refused(s, c, "MODE", NULL, "441",
-                                    (const char *const[]){ nick, ch->name }, 2,
-                                    "They're not on that channel");
+                if (where == CHAN_MEMBER_LOCAL) {
+                    (void)chan_set_member_flags(ch, target->c, plus, flag);
+                    nick = target->c->nick;
+                } else if (where == CHAN_MEMBER_REMOTE) {
+                    if (plus) {
+                        rm->flags |= flag;
                     } else {
-                        (void)reply_refused(s, c, "MODE", NULL, "401",
-                                    (const char *const[]){ nick },
-                                    1, "No such nick/channel");
+                        rm->flags &= ~flag;
                     }
+                    nick = rm->nick;
+                } else if (where == CHAN_MEMBER_NOT_HERE) {
+                    (void)reply_refused(s, c, "MODE", NULL, "441",
+                                (const char *const[]){ nick, ch->name }, 2,
+                                "They're not on that channel");
+                    return;
+                } else {
+                    (void)reply_refused(s, c, "MODE", NULL, "401",
+                                (const char *const[]){ nick },
+                                1, "No such nick/channel");
                     return;
                 }
-                if (plus) {
-                    rm->flags |= flag;
-                } else {
-                    rm->flags &= ~flag;
-                }
-                nick = rm->nick;
-            } else {
-                (void)chan_set_member_flags(
-                    ch, target->c, plus,
-                    (mode == 'o') ? CHAN_MEMBER_OP : CHAN_MEMBER_VOICE);
-                nick = target->c->nick;
             }
             /* The echo, in RFC 1459 2.3.1's order: prefix, channel, mode, nick.
              * Four parameters, not three with a space in the last -- the wire has

@@ -21,6 +21,7 @@
 #include "core/channel.h"
 #include "core/connection.h"
 #include "core/reply.h"
+#include "federation/nickreg.h"
 
 /* ---------------------------------------------------------------------------
  * KICK
@@ -65,6 +66,101 @@ chan_remote_t *chan_remote_by_nick(chan_t *ch, const char *nick)
         }
     }
     return NULL;
+}
+
+/* Resolve a MODE/KICK member target that may be `nick@server` (#794, #804).
+ *
+ * Bare: a local member first, then any server's remote entry (#606), then
+ * the 441/401 question. Scoped, split at the LAST '@' per 2.1: this node's
+ * own name means a local member; any other server means that exact pair in
+ * the remote roster. 441 is "real but not here" -- the local registry, or
+ * the nickreg holding the nick (on the named server, for scoped) -- and
+ * 401 is "nobody told this node about that user". Exactly one out is set
+ * on LOCAL/REMOTE; neither on NOT_HERE/NOSUCH. The caller owns nothing. */
+chan_member_where_t chan_verbs_member_target(server_t *s, chan_t *ch,
+                                             const char *target,
+                                             struct member **local_out,
+                                             chan_remote_t **remote_out)
+{
+    const char *at;
+    struct member *lm;
+    chan_remote_t *rm;
+
+    if (local_out != NULL) {
+        *local_out = NULL;
+    }
+    if (remote_out != NULL) {
+        *remote_out = NULL;
+    }
+    if (s == NULL || ch == NULL || target == NULL) {
+        return CHAN_MEMBER_NOSUCH;
+    }
+    at = strrchr(target, '@');
+    if (at == NULL) {
+        char holder[IRC_MAX_SERVER_NAME + 1];
+
+        lm = chan_find_nick(ch, target);
+        if (lm != NULL) {
+            if (local_out != NULL) {
+                *local_out = lm;
+            }
+            return CHAN_MEMBER_LOCAL;
+        }
+        rm = chan_remote_by_nick(ch, target);
+        if (rm != NULL) {
+            if (remote_out != NULL) {
+                *remote_out = rm;
+            }
+            return CHAN_MEMBER_REMOTE;
+        }
+        if (server_nick_lookup(s, target) != NULL ||
+            fed_nickreg_holder(s, target, holder, sizeof holder, NULL) != NULL) {
+            return CHAN_MEMBER_NOT_HERE;
+        }
+        return CHAN_MEMBER_NOSUCH;
+    }
+    {
+        char nick[IRC_MAX_NICK + 1];
+        char server[IRC_MAX_SERVER_NAME + 1];
+        char holder[IRC_MAX_SERVER_NAME + 1];
+        size_t nlen = (size_t)(at - target);
+        size_t slen = strlen(at + 1);
+
+        /* An overlong or empty half cannot name anything real: no valid
+         * nick or server is that shape, so there is nothing to look up. */
+        if (nlen == 0u || nlen > (size_t)IRC_MAX_NICK || slen == 0u ||
+            slen > (size_t)IRC_MAX_SERVER_NAME) {
+            return CHAN_MEMBER_NOSUCH;
+        }
+        memcpy(nick, target, nlen);
+        nick[nlen] = '\0';
+        memcpy(server, at + 1, slen + 1u);
+        if (chan_same_name(server, s->name)) {
+            lm = chan_find_nick(ch, nick);
+            if (lm != NULL) {
+                if (local_out != NULL) {
+                    *local_out = lm;
+                }
+                return CHAN_MEMBER_LOCAL;
+            }
+            if (server_nick_lookup(s, nick) != NULL) {
+                return CHAN_MEMBER_NOT_HERE;
+            }
+            return CHAN_MEMBER_NOSUCH;
+        }
+        rm = chan_remote_find(ch, server, nick);
+        if (rm != NULL) {
+            if (remote_out != NULL) {
+                *remote_out = rm;
+            }
+            return CHAN_MEMBER_REMOTE;
+        }
+        if (fed_nickreg_holder(s, nick, holder, sizeof holder, NULL) != NULL &&
+            chan_same_name(holder, server)) {
+            return CHAN_MEMBER_NOT_HERE;
+        }
+        return CHAN_MEMBER_NOSUCH;
+    }
 }
 
 void handle_kick(server_t *s, conn_t *c, const message_t *m)
@@ -210,28 +306,26 @@ void handle_kick(server_t *s, conn_t *c, const message_t *m)
                ch->name, c->nick);
         return;
     }
-    target = chan_find_nick(ch, m->params[1]);
-    /* A member of THIS channel on a peer is on the channel (#606): the local
-     * walk above misses it, so the remote roster is asked before 441/401. */
-    remote = (target == NULL) ? chan_remote_by_nick(ch, m->params[1]) : NULL;
-    if (target == NULL && remote == NULL) {
-        /* 441 versus 401, and the difference is a fact about the node rather
-         * than about the channel. A nickname this node has NEVER heard of is
-         * 401. A nickname it holds -- registered, somewhere -- that simply is
-         * not on THIS channel is 441, and the two are genuinely different
-         * answers: 401 sends a client looking for a user who does not exist,
-         * while 441 tells it the user is real and is elsewhere. Conflating them
-         * is how a client ends up trying to invite someone it already has. */
-        if (server_nick_lookup(s, m->params[1]) != NULL) {
+    /* Local member, remote roster entry, or 441/401 -- bare or `nick@server`
+     * (#794, #804). The refusal echoes the client's own spelling. An if-chain
+     * rather than a switch: -Wswitch-default and -Wcovered-switch-default
+     * together forbid a switch that both covers the enum and has a default. */
+    {
+        chan_member_where_t where =
+            chan_verbs_member_target(s, ch, m->params[1], &target, &remote);
+
+        if (where == CHAN_MEMBER_NOT_HERE) {
             (void)reply_refused(s, c, "KICK", NULL, "441",
                                 (const char *const[]){ m->params[1], ch->name },
                                 2, "They're not on that channel");
-        } else {
+            return;
+        }
+        if (where == CHAN_MEMBER_NOSUCH) {
             (void)reply_refused(s, c, "KICK", NULL, "401",
                                 (const char *const[]){ m->params[1] }, 1,
                                 "No such nick/channel");
+            return;
         }
-        return;
     }
     verdict = authority_ok(s, c, ch, "KICK", 1);
     if (verdict == CHAN_VERDICT_REFUSED) {
