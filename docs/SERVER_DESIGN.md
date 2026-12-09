@@ -1393,15 +1393,21 @@ wire format, and a wire format cannot be invented later.
 #### 4.3.1 The wire format, frozen in Phase 6
 
 One line per record, and one line per **member** rather than a packed member
-list. Five record verbs plus the ack:
+list. Six record verbs plus the ack:
 
 ```
 :<origin> SBURST  <epoch> <nnicks>
 :<origin> SBURSTN <nick> <user> <host> <modes> <signon> :<away>
 :<origin> SBURSTC <chan> <origin> <topic_who> <topic_when> <modes> :<topic>
 :<origin> SBURSTM <chan> <server> <nick> <flags> <account>
+:<origin> SBURSTB <chan> <mask>
 :<origin> SBURSTE <epoch> <nnicks> <nchans> <nmembers>
 ```
+
+`SBURSTB` (#795) carries one ban of the preceding channel, staged while its
+`SBURSTC` is still current. It is not counted in `SBURSTE`: the member count
+stays member-exact, truncation still fails on the counts it covers, and a
+peer balancing counts while omitting bans is excluded by the trust model.
 
 `SBURSTACK <sender-epoch> <begin-id>` (#541) is link-local control, not a
 record: the receiver queues one when a burst commits, and the sender skips

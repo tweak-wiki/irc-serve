@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -256,6 +257,86 @@ static void raw_stamp(char *out, size_t cap, unsigned long id)
                     "irc-serve-id=%lu;irc-serve-hops=1 ", NAME_B, id);
 }
 
+/* Accumulate everything the peer sends through `needle`. select()-driven
+ * deadline like pf_read_until(), but the bytes are RETURNED for
+ * presence/absence assertions rather than discarded. Stops at the chunk
+ * completing the needle, at EOF, or at the deadline; the caller asserts
+ * the needle is present, so a short capture fails loudly. */
+static void capture_until(int fd, const char *needle, char *dst, size_t cap)
+{
+    /* APPENDS: a caller that waited for FEDERATE with this same buffer
+     * keeps the handshake bytes, so a birth burst riding back-to-back
+     * with the FEDERATE answer is preserved rather than eaten by the
+     * handshake wait (which is what pf_read_until would do to it). */
+    size_t used = strlen(dst);
+    unsigned long long deadline = pf_now_ms() + (unsigned long long)T_IO_MS;
+    for (;;) {
+        struct timeval tv;
+        unsigned long long now = pf_now_ms();
+        unsigned long long left = (deadline > now) ? deadline - now : 0ull;
+        fd_set rfds;
+        ssize_t got;
+        int rc;
+
+        if (strstr(dst, needle) != NULL || used + 1u >= cap) {
+            return;
+        }
+        FD_ZERO(&rfds);
+        FD_SET(fd, &rfds);
+        tv.tv_sec = (time_t)(left / 1000ull);
+        tv.tv_usec = (suseconds_t)((left % 1000ull) * 1000ull);
+        rc = select(fd + 1, &rfds, NULL, NULL, &tv);
+        if (rc <= 0) {
+            return;
+        }
+        got = read(fd, dst + used, cap - used - 1u);
+        if (got <= 0) {
+            return;
+        }
+        used += (size_t)got;
+        dst[used] = '\0';
+    }
+}
+
+/* A raw peer dialling INTO the node: the inbound FEDERATE configures a link
+ * the node never configured itself. The dialler speaks first -- the node
+ * answers, and its birth burst may ride back-to-back with the answer, so
+ * the FEDERATE wait captures into `cap` (which the caller keeps for the
+ * burst) rather than discarding. Waits for establishment. Returns the live
+ * socket. */
+static int raw_peer_dial_in(int port, const char *peer_name, nf_node_t *node,
+                            char *cap, size_t cap_size)
+{
+    struct sockaddr_in sa;
+    char line[512];
+    int fd;
+
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    TF_CHECK_MSG(fd >= 0, "raw peer %s could not socket", peer_name);
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = htons((unsigned short)port);
+    TF_CHECK_MSG(connect(fd, (const struct sockaddr *)&sa, sizeof sa) == 0,
+                 "raw peer %s could not connect", peer_name);
+    (void)snprintf(line, sizeof line, ":%s FEDERATE %s 1700000000 %s %s",
+                   peer_name, peer_name, SECRET, IRC_SERVE_VERSION);
+    TF_CHECK_MSG(pf_send_line(fd, line) == 0, "FEDERATE send failed");
+    cap[0] = '\0';
+    capture_until(fd, " FEDERATE ", cap, cap_size);
+    TF_CHECK_MSG(strstr(cap, ":" NAME_A " FEDERATE " NAME_A " ") != NULL,
+                 "node A never answered FEDERATE to %s: %s", peer_name,
+                 node->out);
+    {
+        char want[128];
+
+        (void)snprintf(want, sizeof want, "link_established: peer=%s",
+                       peer_name);
+        TF_CHECK_MSG(nf_expect(node, want, T_IO_MS) == 0,
+                     "link to %s never established: %s", peer_name, node->out);
+    }
+    return fd;
+}
 static void case_server_prefixed_verbs(void)
 {
     nf_node_t a;
@@ -494,12 +575,151 @@ static void case_graceful_stop_quit(void)
     nf_free(&b);
 }
 
+/* #795: a burst carries the origin's ban list, and a resync replaces it --
+ * asserted on the wire, because a 367 query needs +o (which no cache-side
+ * client holds) while the S-lines need nothing at all.
+ *
+ * Three raw peers: P holds its handshake until alice's #T+ban exist, then
+ * captures A's birth burst (SEND: SBURSTB #T present); P then bursts a
+ * #V+ban/dave the node never had, Q links and captures it back out of A's
+ * cache (APPLY); P bursts #V again without the ban, R links and captures
+ * #V with the member and no ban (REPLACE). The two crafted bursts carry
+ * identical counts -- bans are deliberately uncounted in SBURSTE. */
+#define BAN_U "*!*@evil.host"
+#define BAN_V "*!*@vile.host"
+#define CHAN_V "#V"
+#define NICK_D "dave"
+static void case_burst_carries_bans(void)
+{
+    const char *needles[2];
+    nf_node_t a;
+    test_client_t alice;
+    char line[1024];
+    char block[256];
+    char cap[16384];
+    int listen_fd;
+    int p;
+    int q;
+    int r;
+
+    listen_fd = pf_listen_loopback(&g_raw_peer_port);
+    TF_CHECK_MSG(listen_fd >= 0, "no listening socket for the raw peer");
+    TF_CHECK_MSG(nf_spawn_inline_named(&a, NAME_A, raw_child_setup) == 0,
+                 "could not spawn node A");
+    p = pf_accept_deadline(listen_fd, T_IO_MS);
+    (void)close(listen_fd);
+    TF_CHECK_MSG(p >= 0, "node A never dialled the raw peer: %s", a.out);
+
+    /* The handshake waits: P answers only after alice's state exists, so
+     * the birth burst below carries a ban or nothing does. */
+    register_client(&alice, a.port, NICK_A);
+    TF_CHECK_MSG(tc_send(&alice, "JOIN " CHAN) == 0, "alice's JOIN failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 366 ", T_IO_MS) == 0,
+                 "alice's JOIN never completed");
+    TF_CHECK_MSG(tc_send(&alice, "MODE " CHAN " +b " BAN_U) == 0,
+                 "alice's +b failed");
+    TF_CHECK_MSG(tc_expect(&alice, "MODE " CHAN " +b", T_IO_MS) == 0,
+                 "alice never saw her ban echo: %s", tc_buffer(&alice));
+    needles[0] = ":" NAME_A " FEDERATE " NAME_A " ";
+    needles[1] = " " SECRET " " IRC_SERVE_VERSION "\r\n";
+    TF_CHECK_MSG(pf_read_until(p, needles, 2, T_IO_MS) == 0,
+                 "node A never sent FEDERATE: %s", a.out);
+    (void)snprintf(line, sizeof line, ":" NAME_B " FEDERATE " NAME_B
+                   " 1700000000 " SECRET " " IRC_SERVE_VERSION);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "FEDERATE answer failed");
+    TF_CHECK_MSG(nf_expect(&a, "link_established: peer=" NAME_B, T_IO_MS) == 0,
+                 "link never established: %s", a.out);
+
+    /* SEND: P captures A's birth burst. */
+    capture_until(p, "SBURSTE", cap, sizeof cap);
+    TF_CHECK_MSG(strstr(cap, "SBURSTE") != NULL,
+                 "P never captured A's birth burst");
+    TF_CHECK_MSG(strstr(cap, " SBURSTB " CHAN " " BAN_U) != NULL,
+                 "A's birth burst carried no ban for " CHAN ": %s", cap);
+
+    /* P bursts #V+ban+dave, all new to A. */
+    raw_stamp(block, sizeof block, 101UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURST 1700000000 1",
+                   block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURST send failed");
+    raw_stamp(block, sizeof block, 102UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTN " NICK_D " dave "
+                   "127.0.0.1 - 1700000000 :", block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTN send failed");
+    raw_stamp(block, sizeof block, 103UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTC " CHAN_V " "
+                   NAME_B " - 0 - :", block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTC send failed");
+    raw_stamp(block, sizeof block, 104UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTB " CHAN_V " "
+                   BAN_V, block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTB send failed");
+    raw_stamp(block, sizeof block, 105UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTM " CHAN_V " "
+                   NAME_B " " NICK_D " - *", block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTM send failed");
+    raw_stamp(block, sizeof block, 106UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTE 1700000000 1 1 1",
+                   block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTE send failed");
+    TF_CHECK_MSG(nf_expect(&a, "fed_burst_applied: peer=" NAME_B, T_IO_MS) == 0,
+                 "node A never applied P's first burst: %s", a.out);
+
+    /* APPLY: Q links fresh and reads #V+ban back out of A's cache. */
+    q = raw_peer_dial_in(a.port, "irc.c", &a, cap, sizeof cap);
+    capture_until(q, "SBURSTE", cap, sizeof cap);
+    TF_CHECK_MSG(strstr(cap, " SBURSTB " CHAN_V " " BAN_V) != NULL,
+                 "A's cache held no ban for " CHAN_V ": %s", cap);
+    TF_CHECK_MSG(strstr(cap, " SBURSTM " CHAN_V " ") != NULL,
+                 "A's cache held no member for " CHAN_V ": %s", cap);
+
+    /* P bursts #V again, banless, with identical counts. */
+    raw_stamp(block, sizeof block, 201UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURST 1700000000 1",
+                   block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURST send failed");
+    raw_stamp(block, sizeof block, 202UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTN " NICK_D " dave "
+                   "127.0.0.1 - 1700000000 :", block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTN send failed");
+    raw_stamp(block, sizeof block, 203UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTC " CHAN_V " "
+                   NAME_B " - 0 - :", block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTC send failed");
+    raw_stamp(block, sizeof block, 204UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTM " CHAN_V " "
+                   NAME_B " " NICK_D " - *", block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTM send failed");
+    raw_stamp(block, sizeof block, 205UL);
+    (void)snprintf(line, sizeof line, "%s:" NAME_B " SBURSTE 1700000000 1 1 1",
+                   block);
+    TF_CHECK_MSG(pf_send_line(p, line) == 0, "SBURSTE send failed");
+    TF_CHECK_MSG(nf_expect(&a, "fed_burst_applied: peer=" NAME_B, T_IO_MS) == 0,
+                 "node A never applied P's second burst: %s", a.out);
+
+    /* REPLACE: R links fresh and reads #V with the member and no ban. */
+    r = raw_peer_dial_in(a.port, "irc.d", &a, cap, sizeof cap);
+    capture_until(r, "SBURSTE", cap, sizeof cap);
+    TF_CHECK_MSG(strstr(cap, " SBURSTM " CHAN_V " ") != NULL,
+                 "A's cache lost the member along with the ban: %s", cap);
+    TF_CHECK_MSG(strstr(cap, " SBURSTB " CHAN_V " ") == NULL,
+                 "the removed ban survived the resync: %s", cap);
+
+    (void)close(p);
+    (void)close(q);
+    (void)close(r);
+    tc_close(&alice);
+    TF_CHECK_MSG(nf_stop(&a) == 0, "node A did not exit cleanly");
+    nf_free(&a);
+}
+
 int main(void)
 {
     case_remote_part_join_topic();
     case_server_prefixed_verbs();
     case_resync_then_join();
     case_graceful_stop_quit();
+    case_burst_carries_bans();
     tf_done("fed_state_emit");
     return 0;
 }
