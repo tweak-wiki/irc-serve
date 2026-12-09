@@ -116,14 +116,11 @@ typedef enum {
     FANOUT_REMOTE_CHANNEL,
     /* "remote user nick@server | either | forward to that server".
      *
- * 3.1's LAST ROW IS DELIBERATELY NOT HERE, and that is a real omission
- * rather than an oversight: the row's target is a user on another server,
- * and 2.1 says naming one needs qualify()'s inverse -- "which server holds
- * the user called X" -- which is a registry of remote nicks that only
- * exists once SBURST has run. Until then `nick@server` resolves to nothing,
- * and 2.1 already anticipated this ("qualify() belongs to the phase that
- * first has a remote user to name"). Listing an enumerator nothing can
- * produce would be a promise this node does not keep. */
+     * 3.1's LAST ROW, resolved through the Phase 9 nick registry: a scoped
+     * name asks "does that server hold that nick" (#664), and a bare nick
+     * no local conn holds asks "which server holds it" (#790). Either way
+     * the answer is a server this node has an ESTABLISHED link to, or the
+     * target is 401. */
     FANOUT_REMOTE_USER
 } fanout_kind_t;
 
@@ -166,15 +163,16 @@ typedef struct {
  *
  * Which numerics, and why these:
  *
- *   401  the name is not a channel and no local user holds it. 401 is the
- *        RFC 2812 3.3.2 answer for a target that does not resolve.
+ *   401  the name is not a channel and neither a local user nor the mesh
+ *        registry holds it. 401 is the RFC 2812 3.3.2 answer for a target
+ *        that does not resolve.
  *   403  the name LOOKS like a channel (it starts with one of 005's CHANTYPES)
  *        but is not a channel name this node can speak about, or it is a
  *        well-formed name the node holds no such channel for. "No such
  *        channel" and "not a nick either" are the same complaint, and 404/442
  *        would both be wrong here: the problem is the NAME, not the caller's
  *        membership.
- *   nothing at all for `nick@server`. See FANOUT_REMOTE_USER.
+ *   a bare nick the mesh holds routes to its holder. See FANOUT_REMOTE_USER.
  *
  * `vclass` is recorded into the result. It is the only way a caller supplies
  * the class, which is what makes "resolve under one class, deliver under

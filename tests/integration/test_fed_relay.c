@@ -916,12 +916,90 @@ static void case_topic_forward_strips(void)
     nf_free(&b);
 }
 
+/* #790: a bare nick the mesh holds routes to its holder. bob (on A) and
+ * carol (on B) share #T, so each node holds the other's nick in its
+ * registry via SJOIN; a PRIVMSG naming the bare nick must forward (no
+ * 401) and arrive, in both directions. A nick nobody holds is still 401
+ * -- the negative that keeps this from passing on a node that forwards
+ * everything. */
+static void case_bare_nick_dm(void)
+{
+    nf_node_t a;
+    nf_node_t b;
+    test_client_t carol;
+    test_client_t bob;
+
+    g_peer_name = NAME_A;
+    g_peer_port = 0;
+    g_trace = 0;
+    TF_CHECK_MSG(nf_spawn_inline_named(&b, NAME_B, child_setup) == 0,
+                 "could not spawn node B");
+    TF_CHECK_MSG(b.port > 0, "node B reported no port");
+    g_peer_name = NAME_B;
+    g_peer_port = b.port;
+    TF_CHECK_MSG(nf_spawn_inline_named(&a, NAME_A, child_setup) == 0,
+                 "could not spawn node A");
+    TF_CHECK_MSG(nf_expect(&a, "link_established: peer=" NAME_B, T_IO_MS) == 0,
+                 "node A never established its link to node B");
+    TF_CHECK_MSG(nf_expect(&b, "link_established: peer=" NAME_A, T_IO_MS) == 0,
+                 "node B never established its link to node A");
+
+    register_client(&carol, b.port, NICK_C);
+    register_client(&bob, a.port, NICK_B);
+    TF_CHECK_MSG(tc_send(&bob, "JOIN " CHAN) == 0, "bob's JOIN send failed");
+    TF_CHECK_MSG(tc_expect(&bob, " 366 ", T_IO_MS) == 0,
+                 "bob's JOIN never completed");
+    TF_CHECK_MSG(tc_send(&carol, "JOIN " CHAN) == 0,
+                 "carol's JOIN send failed");
+    TF_CHECK_MSG(tc_expect(&carol, " 366 ", T_IO_MS) == 0,
+                 "carol's JOIN never completed");
+    /* Both SJOINs applied: each registry holds the far nick, so a 401
+     * below would be the resolver's fault and not propagation's. */
+    TF_CHECK_MSG(nf_expect(&a, "fed_sjoin: channel=" CHAN " member=" NICK_C,
+                           T_IO_MS) == 0,
+                 "node A never learned carol: %s", a.out);
+    TF_CHECK_MSG(nf_expect(&b, "fed_sjoin: channel=" CHAN " member=" NICK_B,
+                           T_IO_MS) == 0,
+                 "node B never learned bob: %s", b.out);
+
+    (void)tc_drain(&bob, 0, NULL);
+    TF_CHECK_MSG(tc_send(&bob, "PRIVMSG " NICK_C " :bare-dm-1") == 0,
+                 "bob's bare DM send failed");
+    TF_CHECK_MSG(tc_expect(&carol, "bare-dm-1", T_IO_MS) == 0,
+                 "carol never got the bare-nick DM: %s", tc_buffer(&carol));
+    TF_CHECK_MSG(strstr(tc_buffer(&bob), " 401 ") == NULL,
+                 "the sender was answered 401 for a held remote nick: %s",
+                 tc_buffer(&bob));
+
+    (void)tc_drain(&carol, 0, NULL);
+    TF_CHECK_MSG(tc_send(&carol, "PRIVMSG " NICK_B " :bare-dm-2") == 0,
+                 "carol's bare DM send failed");
+    TF_CHECK_MSG(tc_expect(&bob, "bare-dm-2", T_IO_MS) == 0,
+                 "bob never got the bare-nick DM: %s", tc_buffer(&bob));
+    TF_CHECK_MSG(strstr(tc_buffer(&carol), " 401 ") == NULL,
+                 "the sender was answered 401 for a held remote nick: %s",
+                 tc_buffer(&carol));
+
+    (void)tc_drain(&bob, 0, NULL);
+    TF_CHECK_MSG(tc_send(&bob, "PRIVMSG ghostxyz :nobody") == 0,
+                 "bob's unknown-DM send failed");
+    TF_CHECK_MSG(tc_expect(&bob, " 401 ", T_IO_MS) == 0,
+                 "a nick nobody holds was not 401: %s", tc_buffer(&bob));
+
+    tc_close(&bob);
+    tc_close(&carol);
+    TF_CHECK_MSG(nf_stop(&a) == 0, "node A did not exit cleanly");
+    TF_CHECK_MSG(nf_stop(&b) == 0, "node B did not exit cleanly");
+    nf_free(&a);
+    nf_free(&b);
+}
 
 int main(void)
 {
     case_zero_member_node_relays();
     case_owner_with_no_local_members_relays();
     case_topic_forward_strips();
+    case_bare_nick_dm();
     tf_done("fed_relay");
     return 0;
 }
