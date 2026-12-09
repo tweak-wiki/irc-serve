@@ -401,11 +401,56 @@ int fanout_resolve_cmd(server_t *s, conn_t *from, const char *command,
 
     user = fanout_find_nick(s, arg);
     if (user == NULL) {
-        if (from != NULL) {
-            REPLY_IF(s, from, "401", (const char *const[]){ arg }, 1,
-                        "No such nick/channel");
+        /* #790: no LOCAL holder -- ask the federation registry before 401,
+         * the way WHOIS already does. A bare nick the mesh holds routes to
+         * its holder exactly as if the client had qualified it; the stored
+         * name is built (`arg@holder`), so the forward below splits the
+         * same server the registry named. Local wins ties (this branch is
+         * only reached on a local miss); two remote holders take the
+         * registry's answer, which the rename policy keeps transient. A
+         * holder with no link is 401, for the scoped branch's reason: 4.4
+         * has no "exists but unreachable" and 401 is the one clients
+         * handle. */
+        char holder[IRC_MAX_SERVER_NAME + 1];
+        char qualified[FANOUT_NAME_MAX];
+        size_t alen;
+        size_t hlen;
+
+        if (fed_nickreg_holder(s, arg, holder, sizeof holder, NULL) == NULL) {
+            if (from != NULL) {
+                REPLY_IF(s, from, "401", (const char *const[]){ arg }, 1,
+                            "No such nick/channel");
+            }
+            return 0;
         }
-        return 0;
+        if (server_find_peer(s, holder) == NULL) {
+            if (from != NULL) {
+                REPLY_IF(s, from, "401", (const char *const[]){ arg }, 1,
+                            "No such nick/channel");
+            }
+            return 0;
+        }
+        alen = strlen(arg);
+        hlen = strlen(holder);
+        if (alen + 1u + hlen + 1u > sizeof qualified) {
+            if (from != NULL) {
+                REPLY_IF(s, from, "401", (const char *const[]){ "<too long>" },
+                            1, "No such nick/channel");
+            }
+            return 0;
+        }
+        memcpy(qualified, arg, alen);
+        qualified[alen] = '@';
+        memcpy(qualified + alen + 1u, holder, hlen + 1u);
+        if (fanout_name_store(out, qualified) == 0) {
+            if (from != NULL) {
+                REPLY_IF(s, from, "401", (const char *const[]){ "<too long>" },
+                            1, "No such nick/channel");
+            }
+            return 0;
+        }
+        out->kind = FANOUT_REMOTE_USER;
+        return 1;
     }
     /* AND THE LAST BRANCH, which is the one a bare nickname takes: the registry
      * resolved it, so the target is a local user and the name stored is that
