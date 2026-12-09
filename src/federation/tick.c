@@ -113,6 +113,29 @@ static void fed_retry_arm(server_t *s, server_link_t *link, uint64_t now_ms,
         return;
     }
 
+    /* THE CLEAN FIRST KNOCK (#791). A peer that sent SHUTDOWN is restarting,
+     * not dying, so the first arm after its departure waits one full ladder
+     * BELOW the base (base >> STEPS): as much smaller than the base as the
+     * base is than the ceiling, so a deployment that retunes the ladder
+     * moves this rung with it and a test that scales the ladder keeps its
+     * window -- 5625 ms at the shipped numbers, 3 ms at PeerDiscovery's
+     * 60 ms base. It still CONSUMES the first budget slot (attempt 1 of
+     * N): the knock is an attempt like any other, and a free one would
+     * spend one more than the budget allows. The flag is consumed with it,
+     * so only ever the first arm takes this branch. */
+    if (link->clean_leave != 0 && link->retries == 0u) {
+        uint64_t clean =
+            s->fed_retry_base_ms >> (unsigned)IRC_FED_RETRY_MAX_STEPS;
+
+        link->clean_leave = 0;
+        link->retries = 1u;
+        link->retry_at_ms = now_ms + clean;
+        printf("[observable] link_retry: peer=%s attempt=1/%u delay_ms=%llu "
+               "after=%s\n",
+               link->name, s->fed_retry_budget,
+               (unsigned long long)clean, (why != NULL) ? why : "?");
+        return;
+    }
     /* THE LADDER: the base doubled once per attempt already made, capped at the
      * ceiling. The shift is bounded by the step constant rather than by
      * `retries`, so a link that somehow accumulated a large retry count cannot

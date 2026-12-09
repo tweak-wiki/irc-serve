@@ -410,11 +410,13 @@
  * a whole dead window, so dialling it again the instant it is declared dead
  * would be dialling a peer that has not finished dying. One more dead window is
  * the smallest wait that is not smaller than the evidence. The cost is stated:
- * with the shipped numbers the first retry is 90 s after the link went silent,
- * which for a peer that is genuinely restarting is 90 s of downtime this node
- * chose. A deployment that would rather retry sooner lowers
- * IRC_FED_KEEPALIVE_MS and this moves with it, which is the point of writing it
- * as the expression. */
+ * with the shipped numbers the first retry is 90 s after the link went silent.
+ * A peer that SAID it was leaving is not silent evidence, so its first
+ * knock waits one full ladder BELOW this base instead (base >> STEPS --
+ * fed_retry_arm()'s clean branch) -- 5625 ms at the shipped numbers -- and
+ * this base is what a failure of THAT dial falls back to. A deployment that
+ * would rather retry sooner lowers IRC_FED_KEEPALIVE_MS and both move with
+ * it, which is the point of writing them as expressions. */
 #ifndef IRC_FED_RETRY_BASE_MS
 #define IRC_FED_RETRY_BASE_MS IRC_FED_DEAD_MS
 #endif

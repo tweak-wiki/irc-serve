@@ -614,12 +614,12 @@ void fed_link_reset(server_t *s, server_link_t *link)
      * the drop is what makes a flap cheap.) */
     link->burst_valid = 0;
     link->burst_ack_id = 0u;
-    /* AND THE CLEAN LEAVE IS UNDONE, which is the ONLY thing that undoes it, and
-     * the reason is the OPERATOR. A peer that said goodbye is not dialled again,
-     * so an operator who resets the link is the only way back -- and that is the
-     * right asymmetry: a mesh should not re-adopt a departing server on its own,
-     * and an operator who has decided otherwise should not have to edit a
-     * configuration file to say so. */
+    /* AND THE CLEAN LEAVE IS UNDONE. Reset used to be the only way back
+     * from one, back when a goodbye latched the link silent; since #666
+     * the tick redials on its budget instead, an inbound accept clears the
+     * flag, and a clean leave takes the fast first rung of the ladder
+     * (#791) -- so this is one of three doors, and the only one an
+     * operator opens by hand. */
     (void)fed_mark_clean_leave(s, link, 0);
     printf("[observable] link_retry_reset: peer=%s\n", link->name);
     /* ANNOUNCED, and deliberately so even when the link being reset never
