@@ -255,8 +255,19 @@ static void fed_emit_member_quit(server_t *s, chan_t *first, const char *server,
         plain.params = qp;
         plain.nparams = 1;
     }
+    /* QUIT takes no channel, so the fallback is the union of one channel and
+     * not the per-channel emit: fed_local_emit() prepends the channel, which
+     * is the `:nick QUIT #chan` shape #789 removed. */
     if (list == NULL) {
-        fed_local_emit(s, first, who, "QUIT", plain.params, plain.nparams);
+        chan_t *one[1];
+
+        one[0] = first;
+        delivered = fanout_deliver_union_local_gated(s, one, 1, who, "QUIT",
+                                                     &plain, NULL, NULL,
+                                                     NULL, NULL);
+        printf("[observable] fed_spart_quit: member=%s server=%s channels=%u "
+               "recipients=%d\n",
+               nick, server, 1u, delivered);
         return;
     }
     for (size_t ci = 0; ci < nch; ci++) {
@@ -280,7 +291,14 @@ static void fed_emit_member_quit(server_t *s, chan_t *first, const char *server,
                                                      "QUIT", &plain, NULL,
                                                      NULL, NULL, NULL);
     } else {
-        fed_local_emit(s, first, who, "QUIT", plain.params, plain.nparams);
+        /* A stale SPART names a member no roster holds: the union of the one
+         * channel that triggered this, which keeps the QUIT channel-free. */
+        chan_t *one[1];
+
+        one[0] = first;
+        delivered = fanout_deliver_union_local_gated(s, one, 1, who, "QUIT",
+                                                     &plain, NULL, NULL,
+                                                     NULL, NULL);
     }
     free(list);
     printf("[observable] fed_spart_quit: member=%s server=%s channels=%zu "
@@ -917,26 +935,24 @@ void fed_in_skick(server_t *s, server_link_t *link, chan_t *ch,
  * member of a channel about to vanish still reaches the members who stay.
  * The prefix is the stored hostmask where the burst path described the
  * member, else the bare nick -- the same rule 353 renders by, and for the
- * same reason. `reason` is the peer's own and is stripped once, outside the
- * walk: one reason for every channel, and the client line is a reader the
- * forward path's filter does not cover. NULL reason renders a bare QUIT. */
+ * same reason. Each nick is emitted once through fed_emit_member_quit(),
+ * which strips the reason and gathers the nick's channels for one union
+ * QUIT; NULL reason renders a bare QUIT. */
 static void fed_emit_departure_quits(server_t *s, const char *gone,
                                      const char *reason)
 {
-    char clean_reason[IRC_MAX_LINE];
-    const char *qp[1] = { NULL };
-    int nqp = 0;
+    size_t nch;
 
     if (s == NULL || gone == NULL) {
         return;
     }
-    if (reason != NULL) {
-        (void)conn_text_strip(clean_reason, sizeof clean_reason, reason,
-                              STRIP_STORED);
-        qp[0] = clean_reason;
-        nqp = 1;
-    }
-    for (size_t ci = 0, nch = server_chan_count(s); ci < nch; ci++) {
+    /* One QUIT per departed nick, not one per (channel, nick): a member of
+     * three shared channels gets one union QUIT via fed_emit_member_quit(),
+     * which is also what keeps the channel out of the line (#789). A nick
+     * already emitted on an earlier channel is skipped; remotes are capped
+     * per channel, so the scan is bounded. */
+    nch = server_chan_count(s);
+    for (size_t ci = 0; ci < nch; ci++) {
         chan_t *qch = server_chan_at(s, ci);
 
         if (qch == NULL) {
@@ -945,8 +961,20 @@ static void fed_emit_departure_quits(server_t *s, const char *gone,
         for (size_t r = 0; r < qch->nremotes; r++) {
             const chan_remote_t *m = &qch->remotes[r];
             char mask[CONN_HOSTMASK_MAX];
+            int seen = 0;
 
             if (!chan_same_name(m->server, gone)) {
+                continue;
+            }
+            for (size_t pi = 0; pi < ci && seen == 0; pi++) {
+                const chan_t *pch = server_chan_at(s, pi);
+
+                if (pch != NULL &&
+                    chan_remote_find(pch, gone, m->nick) != NULL) {
+                    seen = 1;
+                }
+            }
+            if (seen != 0) {
                 continue;
             }
             if (m->user[0] != '\0' && m->host[0] != '\0') {
@@ -955,7 +983,7 @@ static void fed_emit_departure_quits(server_t *s, const char *gone,
             } else {
                 (void)snprintf(mask, sizeof mask, "%s", m->nick);
             }
-            fed_local_emit(s, qch, mask, "QUIT", qp, nqp);
+            fed_emit_member_quit(s, qch, gone, m->nick, mask, reason);
         }
     }
 }

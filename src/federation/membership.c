@@ -275,24 +275,61 @@ void fed_in_snick(server_t *s, server_link_t *link, const char *prefix,
         if (chan_remote_rename(ch, link->name, params[0], params[1]) == 1) {
             renamed++;
             fed_touch_server(ch, link->name, 0);
-            /* THE CHANNEL'S OWN CLIENTS, and the prefix is the LINK because the
+            /* THE RELAY, per channel: the prefix is the LINK because the
              * line as it arrives names the link; fanout_forward_channel_sverb()
              * renders the prefix itself and this is the shape every other
-             * state-change verb uses. A member's rename inside a channel is
-             * something a client watching the channel must be told, and the
-             * fanout is the only path to a client that exists. */
+             * state-change verb uses. The LOCAL emission is not per channel
+             * -- see below. */
             (void)fanout_forward_channel_sverb(s, ch, FANOUT_STATE_CHANGE, "SNICK",
                                                link->name, params, nparams, tags);
-            /* The NICK the channel's own clients see: old nick as the prefix
-             * with the new nick as the parameter, exactly the shape nickreg.c
-             * renders for a local rename. */
-            {
-                const char *lp[1];
+        }
+    }
+    /* THE NICK THE LOCAL CLIENTS SEE, once: NICK takes no channel, so a
+     * per-channel emit would put the channel where the new nick goes and
+     * would repeat the line on every shared channel (#789). The union over
+     * the renamed channels renders `:old!u@h NICK new`, the same shape a
+     * local rename carries. The rosters now hold the NEW nick, so the
+     * gather matches that. */
+    if (renamed > 0) {
+        size_t nch = server_chan_count(s);
+        chan_t **list =
+            (chan_t **)malloc((nch > 0u ? nch : 1u) * sizeof *list);
+        size_t nfound = 0;
 
-                lp[0] = params[1];
-                fed_local_emit(s, ch, params[0], "NICK", lp, 1);
+        if (list != NULL) {
+            for (size_t ci = 0; ci < nch; ci++) {
+                chan_t *ch = server_chan_at(s, ci);
+
+                if (ch != NULL &&
+                    chan_remote_find(ch, link->name, params[1]) != NULL) {
+                    list[nfound++] = ch;
+                }
             }
         }
+        if (nfound > 0) {
+            /* The OLD nick carries the prefix: the roster row was renamed in
+             * place, so the user/host beside the new nick are the old
+             * nick's. Bare old nick when the roster never described them. */
+            const chan_remote_t *m =
+                chan_remote_find(list[0], link->name, params[1]);
+            char actor[CONN_HOSTMASK_MAX];
+            const char *who = params[0];
+            const char *lp[1];
+            fanout_form_t plain;
+
+            if (m != NULL && m->user[0] != '\0' && m->host[0] != '\0') {
+                (void)snprintf(actor, sizeof actor, "%s!%s@%s", params[0],
+                               m->user, m->host);
+                who = actor;
+            }
+            lp[0] = params[1];
+            plain.params = lp;
+            plain.nparams = 1;
+            (void)fanout_deliver_union_local_gated(s, list, nfound, who,
+                                                   "NICK", &plain, NULL,
+                                                   NULL, NULL, NULL);
+        }
+        free(list);
     }
     if (renamed == 0) {
         /* NO ROSTER HELD IT, which is the ordinary case for a user who is
