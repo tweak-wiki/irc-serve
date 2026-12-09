@@ -171,34 +171,60 @@ void handle_invite(server_t *s, conn_t *c, const message_t *m)
                c->nick, t.name, (int)t.kind);
         return;
     }
-    if (conn_hostmask(c, prefix, sizeof prefix) == 0) {
-        return;
-    }
-
-    /* The channel is the ONLY parameter after the target: 3.1's target is
-     * prepended by the fan-out, and the client's own shape is
-     * `INVITE <target> [:<channel>]`. It is sent whether or not the invitee is
-     * already on the channel -- 3.3.6 says the invitee is invited "regardless of
-     * its modes" and says nothing about suppressing the channel for somebody who
-     * is already there, so the unconditional form is the one that is always
-     * answerable by a client. */
+    /* 443 for an invitee who is already on the channel (#796): a second copy
+     * of an invitation the invitee cannot use is noise, and RFC 2812's
+     * ERR_USERONCHANNEL names exactly this. It is checked against the LOCAL
+     * members for a local nick and the REMOTE roster for a nick@server --
+     * the same two indexes every other membership question consults -- and
+     * before anything is delivered, so a refused invite reaches nobody. */
     if (t.kind == FANOUT_REMOTE_USER) {
-        /* No local delivery: the invitee is not here, and INVITE has no
-         * targeted forward (SINVITE rides the mesh flood below, which the
-         * inbound half relays first and delivers from if the invitee is
-         * local there). t.name is `nick@server`, split at the LAST '@' per
-         * 2.1's scoped identity; the bare nick is what the 341, the notify
-         * and the SINVITE all name, because a `nick@server` in SINVITE's
-         * nickname parameter would be malformed on the receiving node. The
-         * holder lookup resolved this exact nick against the registry, so it
-         * fits a nick field. */
+        /* t.name is `nick@server`, split at the LAST '@' per 2.1's scoped
+         * identity; the bare nick is what the 443, the 341 and the SINVITE
+         * all name. Split once here because the membership check and the
+         * delivery below both need it. */
         const char *at = strrchr(t.name, '@');
+        const char *server = (at != NULL) ? at + 1 : "";
         size_t nlen = (at != NULL) ? (size_t)(at - t.name) : strlen(t.name);
         if (nlen >= sizeof nick) {
             nlen = sizeof nick - 1;
         }
         memcpy(nick, t.name, nlen);
         nick[nlen] = '\0';
+        if (chan_remote_find(ch, server, nick) != NULL) {
+            (void)reply_refused(s, c, "INVITE", NULL, "443",
+                                (const char *const[]){ nick, ch->name }, 2,
+                                "is already on channel");
+            printf("[observable] chan_invite_refused: channel=%s nick=%s "
+                   "target=%s reason=already_on\n",
+                   ch->name, c->nick, nick);
+            return;
+        }
+        invitee = nick;
+    } else {
+        if (chan_find_nick(ch, t.user->nick) != NULL) {
+            (void)reply_refused(s, c, "INVITE", NULL, "443",
+                                (const char *const[]){ t.user->nick, ch->name },
+                                2, "is already on channel");
+            printf("[observable] chan_invite_refused: channel=%s nick=%s "
+                   "target=%s reason=already_on\n",
+                   ch->name, c->nick, t.user->nick);
+            return;
+        }
+    }
+    if (conn_hostmask(c, prefix, sizeof prefix) == 0) {
+        return;
+    }
+
+    /* The channel is the ONLY parameter after the target: 3.1's target is
+     * prepended by the fan-out, and the client's own shape is
+     * `INVITE <target> [:<channel>]`. The invitee is never already on the
+     * channel here -- the 443 above refused that -- so the unconditional
+     * form is the only one left to send. */
+    if (t.kind == FANOUT_REMOTE_USER) {
+        /* No local delivery: the invitee is not here, and INVITE has no
+         * targeted forward (SINVITE rides the mesh flood below, which the
+         * inbound half relays first and delivers from if the invitee is
+         * local there). `nick` holds the split above. */
         invitee = nick;
     } else {
         params[0] = ch->name;

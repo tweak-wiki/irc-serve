@@ -411,29 +411,28 @@ int main(void)
     }
 
     /* =======================================================================
-     * 5. An invite into a channel the inviter is on but the target already
-     *    belongs to is still an invite, and is not refused
+     * 5. An invite for a target already on the channel is 443, and reaches
+     *    nobody
      * ==================================================================== */
-    /* alice invites carol, who is already on the channel. RFC 2812 3.3.6 does
-     * not describe suppressing the invitation for somebody already there, and a
-     * conditional here would be a behaviour a client could depend on and this
-     * node could not point at. The channel IS still sent, so the invitee is
-     * never left guessing which channel it is about. */
+    /* alice invites carol, who is already on the channel. RFC 2812 3.3.6's
+     * ERR_USERONCHANNEL names exactly this, and a second copy of an
+     * invitation the invitee cannot use is noise (#796). No 341, no INVITE,
+     * no notify, no SINVITE: the refusal happens before anything is
+     * delivered. */
     carol_from = mark(&carol);
     from = mark(&alice);
     TF_CHECK_MSG(tc_send(&alice.c, "INVITE carol " CHAN) == 0, "tc_send failed");
     end = mark(&alice);
     (void)snprintf(want, sizeof want,
-                   ":" BIN_NAME " 341 alice #INVITE carol :alice has invited you "
-                   "to channel #INVITE\r\n");
-    expect_in_window(&alice, from, end, "341 for an existing member", want);
+                   ":" BIN_NAME " 443 alice carol #INVITE :is already on "
+                   "channel\r\n");
+    expect_in_window(&alice, from, end, "443 for an existing member", want);
+    expect_absent_in_window(&alice, from, end, "the 443 window", " 341 ");
     {
         size_t carol_end = mark(&carol);
 
-        (void)snprintf(want, sizeof want,
-                       ":alice!alice@" OBSERVED_HOST " INVITE carol #INVITE\r\n");
-        expect_in_window(&carol, carol_from, carol_end,
-                         "INVITE to an existing member", want);
+        expect_absent_in_window(&carol, carol_from, carol_end,
+                                "carol after a 443 INVITE", "INVITE");
     }
 
     /* =======================================================================
