@@ -330,8 +330,13 @@ int main(void)
                  "B's roster still names the kicked member: %s",
                  tc_buffer(&bob));
 
-    /* #804: bob rejoins and is kicked by scoped name. */
+    /* #804: bob rejoins and is kicked by scoped name. join_shared's SJOIN
+     * wait would match the FIRST join's stale line, so the rejoin is synced
+     * on alice seeing bob's JOIN forward instead -- the emit follows the
+     * roster add, which is what the KICK below resolves against. */
     join_shared(&a, &b, &alice, &bob, CHAN_K, NICK_A, NICK_B);
+    TF_CHECK_MSG(tc_expect(&alice, "JOIN " CHAN_K, T_IO_MS) == 0,
+                 "alice never saw bob's rejoin: %s", tc_buffer(&alice));
     flush_client(&alice);
     flush_client(&bob);
     TF_CHECK_MSG(tc_send(&alice, "KICK " CHAN_K " " NICK_B "@" NAME_B " :out")
