@@ -186,6 +186,10 @@ static void expect_remote_gone(nf_node_t *a, test_client_t *alice,
     }
     TF_CHECK_MSG(strstr(tc_buffer(alice), "PART " CHAN) == NULL,
                  "a remote quit rendered as PART: %s", tc_buffer(alice));
+    /* #789: QUIT takes no channel, on either shared channel. */
+    TF_CHECK_MSG(strstr(tc_buffer(alice), "QUIT " CHAN) == NULL &&
+                 strstr(tc_buffer(alice), "QUIT " CHAN2) == NULL,
+                 "a remote quit carried a channel: %s", tc_buffer(alice));
     if (union_check != 0) {
         TF_CHECK_MSG(count_hits(tc_buffer(alice), " QUIT") == 1u,
                      "one departure rendered more than one QUIT: %s",

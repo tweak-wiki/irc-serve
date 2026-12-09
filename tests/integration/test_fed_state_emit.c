@@ -567,6 +567,11 @@ static void case_graceful_stop_quit(void)
     TF_CHECK_MSG(strstr(tc_buffer(&alice), ":" NICK_B "!") != NULL,
                  "the QUIT did not render bob's burst hostmask: %s",
                  tc_buffer(&alice));
+    /* #789: QUIT takes no channel. The departure path used to emit through
+     * the per-channel helper, which prepended #T where a reason goes. */
+    TF_CHECK_MSG(strstr(tc_buffer(&alice), "QUIT " CHAN) == NULL,
+                 "the departure QUIT carried a channel: %s",
+                 tc_buffer(&alice));
 
     tc_close(&alice);
     tc_close(&bob);
@@ -717,6 +722,86 @@ static void case_burst_carries_bans(void)
     nf_free(&a);
 }
 
+/* #789: a remote rename renders one `:old!u@h NICK new` on every shared
+ * channel's members -- no channel parameter (NICK takes none) and no repeat
+ * per channel. bob is on #T and #U with alice watching both; his rename must
+ * reach her exactly once, with his stored hostmask as the prefix. */
+#define CHAN_T2 "#U"
+#define NICK_NEW "robert"
+static void case_remote_nick_shape(void)
+{
+    nf_node_t a;
+    nf_node_t b;
+    test_client_t alice;
+    test_client_t bob;
+
+    g_peer_port = 0;
+    TF_CHECK_MSG(nf_spawn_inline_named(&b, NAME_B, child_setup) == 0,
+                 "could not spawn node B");
+    TF_CHECK_MSG(b.port > 0, "node B reported no port");
+    register_client(&bob, b.port, NICK_B);
+    TF_CHECK_MSG(tc_send(&bob, "JOIN " CHAN) == 0, "bob's JOIN failed");
+    TF_CHECK_MSG(tc_expect(&bob, " 366 ", T_IO_MS) == 0,
+                 "bob's JOIN never completed");
+    TF_CHECK_MSG(tc_send(&bob, "JOIN " CHAN_T2) == 0, "bob's JOIN 2 failed");
+    TF_CHECK_MSG(tc_expect(&bob, " 366 ", T_IO_MS) == 0,
+                 "bob's JOIN 2 never completed");
+
+    g_peer_port = b.port;
+    g_peer_name = NAME_B;
+    TF_CHECK_MSG(nf_spawn_inline_named(&a, NAME_A, child_setup) == 0,
+                 "could not spawn node A");
+    g_peer_name = NAME_A;
+    TF_CHECK_MSG(nf_expect(&a, "link_established: peer=" NAME_B, T_IO_MS) == 0,
+                 "node A never established its link to node B");
+    TF_CHECK_MSG(nf_expect(&a, "fed_burst_applied: peer=" NAME_B, T_IO_MS) == 0,
+                 "node A never applied B's burst: %s", a.out);
+
+    register_client(&alice, a.port, NICK_A);
+    TF_CHECK_MSG(tc_send(&alice, "JOIN " CHAN) == 0, "alice's JOIN failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 366 ", T_IO_MS) == 0,
+                 "alice's JOIN never completed");
+    TF_CHECK_MSG(tc_send(&alice, "JOIN " CHAN_T2) == 0, "alice's JOIN 2 failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 366 ", T_IO_MS) == 0,
+                 "alice's JOIN 2 never completed");
+    TF_CHECK_MSG(nf_expect(&b, "fed_sjoin: channel=" CHAN_T2 " member=" NICK_A,
+                           T_IO_MS) == 0,
+                 "node B never applied alice's second SJOIN: %s", b.out);
+
+    (void)tc_drain(&alice, 0, NULL);
+    TF_CHECK_MSG(tc_send(&bob, "NICK " NICK_NEW) == 0, "bob's NICK failed");
+    TF_CHECK_MSG(nf_expect(&a, "fed_snick: server=" NAME_B " from=" NICK_B,
+                           T_IO_MS) == 0,
+                 "node A never applied the SNICK: %s", a.out);
+    TF_CHECK_MSG(tc_expect(&alice, " NICK " NICK_NEW, T_IO_MS) == 0,
+                 "alice never saw bob's rename: %s", tc_buffer(&alice));
+    TF_CHECK_MSG(strstr(tc_buffer(&alice), ":" NICK_B "!") != NULL,
+                 "the NICK carried no hostmask prefix: %s",
+                 tc_buffer(&alice));
+    TF_CHECK_MSG(strstr(tc_buffer(&alice), "NICK " CHAN) == NULL &&
+                 strstr(tc_buffer(&alice), "NICK " CHAN_T2) == NULL,
+                 "the remote NICK carried a channel: %s", tc_buffer(&alice));
+    {
+        /* Exactly once across both shared channels. */
+        const char *p = tc_buffer(&alice);
+        size_t n = 0;
+
+        while ((p = strstr(p, " NICK " NICK_NEW)) != NULL) {
+            n++;
+            p += 6;
+        }
+        TF_CHECK_MSG(n == 1u, "one rename rendered %zu NICKs: %s", n,
+                     tc_buffer(&alice));
+    }
+
+    tc_close(&alice);
+    tc_close(&bob);
+    TF_CHECK_MSG(nf_stop(&a) == 0, "node A did not exit cleanly");
+    TF_CHECK_MSG(nf_stop(&b) == 0, "node B did not exit cleanly");
+    nf_free(&a);
+    nf_free(&b);
+}
+
 int main(void)
 {
     case_remote_part_join_topic();
@@ -724,6 +809,7 @@ int main(void)
     case_resync_then_join();
     case_graceful_stop_quit();
     case_burst_carries_bans();
+    case_remote_nick_shape();
     tf_done("fed_state_emit");
     return 0;
 }
