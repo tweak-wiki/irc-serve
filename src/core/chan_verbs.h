@@ -120,6 +120,18 @@ chan_t *resolve_joined(server_t *s, conn_t *c, const char *command,
  * moved with handle_kick(); handle_mode()'s +o/+v path is the second caller).
  * Returns the remote roster entry or NULL; the caller owns nothing. */
 chan_remote_t *chan_remote_by_nick(chan_t *ch, const char *nick);
+/* Where a MODE/KICK member target resolved (#794, #804), defined in
+ * core/chan_verbs_kick.c beside chan_remote_by_nick(). */
+typedef enum {
+    CHAN_MEMBER_LOCAL,
+    CHAN_MEMBER_REMOTE,
+    CHAN_MEMBER_NOT_HERE,
+    CHAN_MEMBER_NOSUCH
+} chan_member_where_t;
+chan_member_where_t chan_verbs_member_target(server_t *s, chan_t *ch,
+                                             const char *target,
+                                             struct member **local_out,
+                                             chan_remote_t **remote_out);
 
 /* Put `c` on `ch` as a member with `flags`, and tell everybody who needs to
  * know: the local members, the mesh (through 3.1's table), and `c` itself

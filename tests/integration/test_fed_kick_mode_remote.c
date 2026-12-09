@@ -33,9 +33,11 @@
 #define NAME_B     "irc.b"
 #define CHAN_K     "#K"
 #define CHAN_L     "#L"
+#define CHAN_M     "#M"
 #define NICK_A     "alice"
 #define NICK_B     "bob"
 #define NICK_C     "carol"
+#define NICK_D     "dave"
 
 static int g_peer_port;
 static int g_trace;
@@ -184,6 +186,7 @@ int main(void)
     test_client_t alice;
     test_client_t bob;
     test_client_t carol;
+    test_client_t dave;
 
     link_up(&a, &b);
     register_client(&alice, a.port, NICK_A);
@@ -217,6 +220,57 @@ int main(void)
                  "alice MODE -v failed");
     TF_CHECK_MSG(tc_expect(&bob, "MODE " CHAN_K " -v " NICK_B, T_IO_MS) == 0,
                  "bob never saw alice's -v: %s", tc_buffer(&bob));
+    /* #794: the same verbs with `nick@server` targets. bob@irc.b is on #K
+     * remotely: +o applies, the echo names the bare nick on both nodes,
+     * and the sigil shows in 353. */
+    flush_client(&alice);
+    flush_client(&bob);
+    TF_CHECK_MSG(tc_send(&alice, "MODE " CHAN_K " +o " NICK_B "@" NAME_B) == 0,
+                 "alice scoped MODE +o failed");
+    TF_CHECK_MSG(tc_expect(&bob, "MODE " CHAN_K " +o " NICK_B, T_IO_MS) == 0,
+                 "bob never saw alice's scoped +o: %s", tc_buffer(&bob));
+    TF_CHECK_MSG(tc_expect(&alice, "MODE " CHAN_K " +o " NICK_B, T_IO_MS) == 0,
+                 "alice never saw her own scoped +o echo: %s",
+                 tc_buffer(&alice));
+    expect_names_line(&bob, NICK_B, CHAN_K, ":@" NICK_B " @" NICK_A);
+
+    /* dave is real on B and nowhere near #K: his #M join puts him in A's
+     * nickreg, which is what makes the 441s below about the registry. */
+    register_client(&dave, b.port, NICK_D);
+    TF_CHECK_MSG(tc_send(&dave, "JOIN " CHAN_M) == 0, "dave's JOIN failed");
+    TF_CHECK_MSG(tc_expect(&dave, " 366 ", T_IO_MS) == 0,
+                 "dave's JOIN never completed");
+    TF_CHECK_MSG(nf_expect(&a, "fed_sjoin: channel=" CHAN_M " member=" NICK_D,
+                           T_IO_MS) == 0,
+                 "node A never applied dave's SJOIN: %s", a.out);
+
+    /* Scoped 441/401: held-but-off-channel 441s, unknown 401s, on both
+     * verbs -- and the bare nick takes the same 441 now that "real" asks
+     * the registry too (it 401'd before #794). */
+    flush_client(&alice);
+    TF_CHECK_MSG(tc_send(&alice, "MODE " CHAN_K " +o " NICK_D "@" NAME_B) == 0,
+                 "MODE scoped send failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 441 ", T_IO_MS) == 0,
+                 "MODE +o of a nick not on the channel did not 441: %s",
+                 tc_buffer(&alice));
+    flush_client(&alice);
+    TF_CHECK_MSG(tc_send(&alice, "KICK " CHAN_K " " NICK_D "@" NAME_B " :x") == 0,
+                 "KICK scoped send failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 441 ", T_IO_MS) == 0,
+                 "KICK of a nick not on the channel did not 441: %s",
+                 tc_buffer(&alice));
+    flush_client(&alice);
+    TF_CHECK_MSG(tc_send(&alice, "MODE " CHAN_K " +o " NICK_D) == 0,
+                 "MODE bare send failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 441 ", T_IO_MS) == 0,
+                 "MODE +o of a mesh-known nick did not 441: %s",
+                 tc_buffer(&alice));
+    flush_client(&alice);
+    TF_CHECK_MSG(tc_send(&alice, "MODE " CHAN_K " +o zzzznobody@" NAME_B) == 0,
+                 "MODE scoped-unknown send failed");
+    TF_CHECK_MSG(tc_expect(&alice, " 401 ", T_IO_MS) == 0,
+                 "MODE +o of an unknown scoped nick did not 401: %s",
+                 tc_buffer(&alice));
 
     /* 401/441 are still distinct: unknown nick 401s, a registered nick that
      * is not on the channel 441s, on both verbs. */
@@ -276,6 +330,17 @@ int main(void)
                  "B's roster still names the kicked member: %s",
                  tc_buffer(&bob));
 
+    /* #804: bob rejoins and is kicked by scoped name. */
+    join_shared(&a, &b, &alice, &bob, CHAN_K, NICK_A, NICK_B);
+    flush_client(&alice);
+    flush_client(&bob);
+    TF_CHECK_MSG(tc_send(&alice, "KICK " CHAN_K " " NICK_B "@" NAME_B " :out")
+                 == 0, "alice scoped KICK failed");
+    TF_CHECK_MSG(tc_expect(&bob, "KICK " CHAN_K " " NICK_B, T_IO_MS) == 0,
+                 "bob never saw his own scoped KICK: %s", tc_buffer(&bob));
+    TF_CHECK_MSG(tc_expect(&alice, "KICK " CHAN_K " " NICK_B, T_IO_MS) == 0,
+                 "alice never saw the scoped KICK echo: %s", tc_buffer(&alice));
+
     /* Reverse direction on a B-owned channel: bob voices then kicks alice. */
     join_shared(&b, &a, &bob, &alice, CHAN_L, NICK_B, NICK_A);
     flush_client(&alice);
@@ -316,6 +381,7 @@ int main(void)
     tc_close(&alice);
     tc_close(&bob);
     tc_close(&carol);
+    tc_close(&dave);
     nf_free(&a);
     nf_free(&b);
 
