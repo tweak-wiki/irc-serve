@@ -1,3 +1,11 @@
+irc-serve (1.0.5-1) unstable; urgency=medium
+
+  * Federation correctness: bare remote routing, scoped +o/+v/KICK,
+  * channel-free NICK/QUIT, burst bans, INVITE 443, fast clean redial.
+  * Federates only with 1.0.5 (exact-match handshake).
+
+ -- TheFirstIstari <euphonium.ashe.f@gmail.com>  Wed, 09 Dec 2026 00:00:00 +0000
+
 irc-serve (1.0.4-1) unstable; urgency=medium
 
   * Local MODE -b replies un-inverted (#792): unknown masks 368, known
