@@ -29,12 +29,12 @@
  * is "this node does not implement 4.3's resync", which is a version fact an
  * operator would act on. A typo in a table entry is a word that never matches,
  * which is visibly wrong on the wire. */
-/* #541: SBURSTACK is the sixth word but not a sixth record. It is link-local
+/* #541: SBURSTACK is the last word but not a record. It is link-local
  * control -- "I applied your burst through this BEGIN id" -- riding the same
  * dispatch so it gets the same guards (tagged, hop-checked, deduped) as the
  * transaction it answers. It never touches the shadow. */
 static const char *const BURST_VERBS[] = { "SBURST", "SBURSTN", "SBURSTC",
-                                           "SBURSTM", "SBURSTE", "SBURSTACK" };
+                                           "SBURSTM", "SBURSTB", "SBURSTE", "SBURSTACK" };
 
 int fed_burst_verb(const char *verb)
 {
@@ -137,6 +137,12 @@ typedef struct {
     burst_member_t *members;
     size_t          nmembers;
     size_t          mcap;
+    /* The origin's ban list, one mask per staged SBURSTB (#795). Dynamic
+     * like members: NULL until the first mask stages, so a channel with no
+     * bans costs nothing in the shadow. */
+    char            (*bans)[CHAN_MAX_BAN + 1];
+    size_t          nbans;
+    size_t          bcap;
 } burst_chan_t;
 
 /* The three fields of a SBURSTC this node may not be able to store, named as a
@@ -682,6 +688,15 @@ static uint64_t burst_state_digest(const server_t *s)
         burst_digest_u64(&h, (uint64_t)ch->topic_when);
         burst_digest_str(&h, burst_modes_token(ch->modes));
         burst_digest_str(&h, ch->topic);
+        /* #795: bans are state the burst carries, so they are state the
+         * resync-skip fingerprint covers -- a ban-only change must still
+         * trigger a resync, or it would never converge. */
+        for (k = 0; k < ch->nbans; k++) {
+            if (ch->bans[k].mask[0] == '\0') {
+                continue;
+            }
+            burst_digest_str(&h, ch->bans[k].mask);
+        }
         for (k = 0; k < ch->nmembers; k++) {
             if (burst_member_reportable(ch, k) == 0) {
                 continue;
@@ -839,6 +854,24 @@ int fed_burst_send(server_t *s, server_link_t *link, uint64_t *begin_id_out)
         }
         if (burst_chunk_flush(&st, s, peer, &flushed) != 0) {
             goto saturated;
+        }
+        /* #795: the channel's ban list, one SBURSTB per mask, staged while
+         * this SBURSTC is still the shadow's current channel. Empty slots
+         * are skipped the way the 367 loop skips them. */
+        for (size_t k = 0; k < ch->nbans; k++) {
+            const char *bparams[2];
+
+            if (ch->bans[k].mask[0] == '\0') {
+                continue;
+            }
+            bparams[0] = ch->name;
+            bparams[1] = ch->bans[k].mask;
+            if (stage_line(&st, s, s->name, "SBURSTB", bparams, 2) != 0) {
+                goto refused;
+            }
+            if (burst_chunk_flush(&st, s, peer, &flushed) != 0) {
+                goto saturated;
+            }
         }
         for (size_t k = 0; k < ch->nmembers; k++) {
             char flags[4];
@@ -1057,6 +1090,10 @@ static void shadow_release(burst_shadow_t *sh)
         sh->chans[i].members = NULL;
         sh->chans[i].nmembers = 0u;
         sh->chans[i].mcap = 0u;
+        free(sh->chans[i].bans);
+        sh->chans[i].bans = NULL;
+        sh->chans[i].nbans = 0u;
+        sh->chans[i].bcap = 0u;
     }
     free(sh->chans);
     sh->chans = NULL;
@@ -1696,6 +1733,105 @@ static int apply_chan(server_t *s, server_link_t *link, const message_t *m)
  * on the wrong channel is a roster this node cannot explain. Redundant rules are
  * cheap when the alternative is a divergence, which is the same argument
  * verbs.c's G6 makes for a hop ceiling the dedup store would also have caught. */
+
+/* SBURSTB <chan> <mask>: one ban of the PRECEDING channel (#795).
+ *
+ * THE <chan> CHECK AND THE SHADOW'S CURRENT CHANNEL are the same rule
+ * SBURSTM follows: a ban line that names a different channel is a peer
+ * whose writer is broken, and installing it on the wrong channel is a
+ * banlist this node cannot explain.
+ *
+ * THE MASK IS VALIDATED LIKE A +b ARGUMENT, and strictly: empty, wider
+ * than the field, carrying a space, or carrying a byte the log cannot
+ * carry is a record from a broken writer, because an honest peer's masks
+ * were stripped and validated when they were set. A bad one discards the
+ * transaction, exactly as a bad member record does -- there is no
+ * field-level refusal for a list whose other half already staged.
+ *
+ * NOT COUNTED toward the COMMIT: sh->nmembers stays the member-record
+ * count, so the transaction assertion and every existing fixture keep
+ * their meaning. A truncated burst still fails -- truncation drops the
+ * tail, and the tail holds member/nick records the counts do cover --
+ * and a peer that balances its counts while omitting bans is a liar the
+ * trust model already excludes (it could send any roster instead). */
+static int apply_ban(server_t *s, server_link_t *link, const message_t *m)
+{
+    burst_shadow_t *sh = sh_of(s);
+    burst_chan_t *sc;
+
+    if (sh == NULL) {
+        return -1;
+    }
+    if (burst_foreign(s, link)) {
+        return -1;
+    }
+    sc = sh->cur;
+    if (sc == NULL || m->nparams != 2 || !chan_name_valid(m->params[0]) ||
+        m->params[1][0] == '\0' || strlen(m->params[1]) > CHAN_MAX_BAN ||
+        strchr(m->params[1], ' ') != NULL ||
+        conn_text_bad_count(m->params[1]) != 0) {
+        s->n_fed_malformed++;
+        {
+            const char *raw = (m->nparams > 1) ? m->params[1] : "?";
+
+            fed_obs("[observable] fed_malformed: fd=%d command=SBURSTB mask=%s "
+                    "mask_len=%zu mask_bad_bytes=%zu\n",
+                    link->fd, raw, strlen(raw), conn_text_bad_count(raw));
+        }
+        shadow_discard(s, "BAD_BAN_RECORD", sh->origin, sh->nnicks,
+                       sh->nchans, sh->nmembers);
+        return -1;
+    }
+    {
+        char canonical[CHAN_MAX_NAME + 1];
+
+        (void)chan_name_upper(canonical, sizeof canonical, m->params[0]);
+        if (strcmp(canonical, sc->name) != 0) {
+            s->n_fed_malformed++;
+            fed_obs("[observable] fed_malformed: fd=%d command=SBURSTB "
+                    "reason=CHANNEL_MISMATCH mask_len=%zu mask_bad_bytes=%zu\n",
+                    link->fd, strlen(m->params[1]),
+                    conn_text_bad_count(m->params[1]));
+            shadow_discard(s, "CHANNEL_MISMATCH", sh->origin, sh->nnicks,
+                           sh->nchans, sh->nmembers);
+            return -1;
+        }
+    }
+    if (shadow_charge(s, "TOO_LARGE",
+                      wire_size(link->name, "SBURSTB", m->params, 2)) != 0) {
+        return -1;
+    }
+    if (sc->nbans >= CHAN_MAX_BANS) {
+        s->n_fed_malformed++;
+        shadow_discard(s, "TOO_MANY_BANS", sh->origin, sh->nnicks,
+                       sh->nchans, sh->nmembers);
+        return -1;
+    }
+    if (sc->nbans == sc->bcap) {
+        size_t want = (sc->bcap == 0u) ? 8u : sc->bcap * 2u;
+        char (*grown)[CHAN_MAX_BAN + 1] =
+            (char(*)[CHAN_MAX_BAN + 1])realloc(sc->bans, want * sizeof *grown);
+
+        if (grown == NULL) {
+            s->n_fed_malformed++;
+            shadow_discard(s, "NO_MEMORY", sh->origin, sh->nnicks,
+                           sh->nchans, sh->nmembers);
+            return -1;
+        }
+        sc->bans = grown;
+        sc->bcap = want;
+    }
+    memset(sc->bans[sc->nbans], 0, sizeof sc->bans[0]);
+    if (!bounded_copy(sc->bans[sc->nbans], sizeof sc->bans[0], m->params[1])) {
+        s->n_fed_malformed++;
+        shadow_discard(s, "BAD_BAN_RECORD", sh->origin, sh->nnicks,
+                       sh->nchans, sh->nmembers);
+        return -1;
+    }
+    sc->nbans++;
+    return 0;
+}
+
 static int apply_member(server_t *s, server_link_t *link, const message_t *m)
 {
     burst_shadow_t *sh = sh_of(s);
@@ -2592,6 +2728,18 @@ static int apply_end(server_t *s, server_link_t *link, const message_t *m)
             if ((sc->refused & BURST_CHAN_PRESENTATION_MASK) == 0u) {
                 apply_topic(ch, sc);
                 replace_modes(ch, sc->modes);
+                /* #795: the origin's ban list replaces, like its roster --
+                 * bans beyond what this node staged are the origin's
+                 * removals. Staged masks cleared validation at the record,
+                 * so an add that fails is a duplicate the peer sent twice,
+                 * skipped. */
+                ch->nbans = 0;
+                for (size_t bi = 0; bi < sc->nbans; bi++) {
+                    if (chan_ban_add(ch, sc->bans[bi]) != CHAN_BAN_OK) {
+                        continue;
+                    }
+                }
+                (void)chan_mode_set(ch, 'b', (ch->nbans > 0) ? 1 : 0);
             } else {
                 dropped++;
                 /* THE WITHHELD LINE, AND THE TWO LENGTHS ARE THE NUMBERS THAT
@@ -2806,6 +2954,16 @@ int fed_burst_apply(server_t *s, server_link_t *link, const message_t *m)
             return -1;
         }
         return apply_member(s, link, m);
+    }
+    if (strcmp(m->command, "SBURSTB") == 0) {
+        if (sh == NULL || sh->open == 0) {
+            s->n_fed_malformed++;
+            printf("[observable] fed_malformed: fd=%d command=SBURSTB "
+                   "reason=NO_TRANSACTION\n",
+                   link->fd);
+            return -1;
+        }
+        return apply_ban(s, link, m);
     }
     if (strcmp(m->command, "SBURSTE") == 0) {
         return apply_end(s, link, m);
