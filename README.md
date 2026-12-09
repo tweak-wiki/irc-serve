@@ -32,14 +32,15 @@ into a temporary one that clears on the next resync.
 
 ## Status
 
-**A working server, released as [v1.0.4](https://github.com/tweak-wiki/irc-serve/releases/tag/v1.0.4).
+**A working server, released as [v1.0.5](https://github.com/tweak-wiki/irc-serve/releases/tag/v1.0.5).
 161 tests, 0 skipped, 0 open code-scanning alerts, 0 required third-party dependencies.**
 
 `irc-serve --help` prints the version — one definition, in `src/core/server.h`,
 which CMake, the packaging and every report of it read; `test_version_truth`
 fails the build if any copy disagrees. Tags follow `vX.Y.Z`; the newest is
-`v1.0.4` — local MODE -b replies un-inverted (#792) on the 1.0.3 line,
-verified live on a two-node staging mesh.
+`v1.0.5` — federation correctness: bare-remote routing, scoped `+o`/`+v`/`KICK`,
+channel-free `NICK`/`QUIT`, burst bans, `INVITE` 443, fast clean redial
+(#789–#796, #804), verified live on a two-node staging mesh.
 
 | | |
 |---|---|
@@ -48,7 +49,7 @@ verified live on a two-node staging mesh.
 | Sanitizers | ASan + UBSan clean locally; **ASan + LeakSanitizer + UBSan clean on Linux**, on the CI job and in `scripts/gate-linux-cell.sh` |
 | Code scanning | **0 open alerts** (CodeQL) |
 | Language | strict C11, **no required third-party libraries**; TLS (`-DWITH_TLS=ON`) adds the optional one |
-| Size | ~53,700 lines of C (`src/` only) |
+| Size | ~54,900 lines of C (`src/` only) |
 
 Every test that was ever a CTest skip is now a real test and
 `tests/known_skips.txt` is **empty**. What that buys is a bound on **behaviour**: a
@@ -79,7 +80,7 @@ for everything federated:
   origin ownership, single-writer refusal `437`, per-conn channel cap `405`
 - `WHO` with `352` and `315` end-of; `WHOIS` with `311` `312` `319` `317` `318`,
   plus `301` away, `330` account and `319`'s `@`/`+` channel sigils
-- `401` unknown target, `441` on-server-but-elsewhere, `442` not on that channel,
+- `401` unknown target, `441` real-but-elsewhere, `442` not on that channel,
   `461` missing parameter, `482` lacking authority, `417` over bound, `474` banned
 - `MODE #chan +b` as a **query**: one `367` per mask then `368`, and `478` when
   the list is at `CHAN_MAX_BANS`
@@ -108,8 +109,9 @@ for everything federated:
 - **Federation** — peer links, the `FEDERATE` handshake (exact version match),
   the S-verb set, `SBURST` resync driven on link-up, `(origin, epoch, id)` dedup
   (exactly-once delivery verified), hop ceiling 10, backoff with a retry budget
-  on a dropped link, actor echo on forwarded state changes, inbound S-verbs
-  rendered as client lines, remote KICK/MODE/WHOIS targets, departure
+  on a dropped link plus a fast first knock after a clean leave, actor echo
+  on forwarded state changes, inbound S-verbs rendered as client lines,
+  remote KICK/MODE/WHOIS targets, ban lists in `SBURST`, departure
   propagation, and SHUTDOWN goodbye flushed on clean stop
 - **IRCv3** — `CAP` negotiation, SASL PLAIN with `903`–`908` numerics, real tag
   escaping with `msgid`, `multi-prefix`, `message-ids`, `account-tag`,
@@ -134,7 +136,6 @@ Each is documented where it is excluded.
 | Operator (IRCop) model | none. `CHOPER` answers `464`, `KILL` answers `421`, `KNOCK` answers `482` — all refused by design, so none can succeed |
 | Services (NickServ, ChanServ) | none. Accounts exist but are **operator-created by editing a file**; `REGISTER` is refused `482` |
 | Account **federation** | the account registry is per node. Two nodes with two registries **disagree** about who somebody is, and `+account` deliberately does not cross a link |
-| Cross-node notifies | `SETNAME`/`AWAY`/`INVITE` notify only the originating node's members until the 4.3 wire bump lands (tracked separately) |
 | `chathistory` | needs per-client message history, which conflicts with §2.2's disposal rule and the fail-closed posture. A design conflict, not a task |
 | `oper-tag`, `account-extban` | blocked on a subsystem that does not exist — an operator model, and a ban-expression parser |
 | `TAGMSG` relay | relayed to channel members with `message-tags`; no cross-server forward, sender excluded |
@@ -328,14 +329,14 @@ Download the tarball for your platform from the
 (`irc-serve-<version>-<os>-<arch>.tar.gz`), then verify and run:
 
 ```sh
-tar xzf irc-serve-1.0.4-linux-amd64.tar.gz
-cd irc-serve-1.0.4-linux-amd64
+tar xzf irc-serve-1.0.5-linux-amd64.tar.gz
+cd irc-serve-1.0.5-linux-amd64
 
 # integrity: checks every asset against the aggregated list
 sha256sum -c SHA256SUMS
 
 # authenticity: the tarball was built by GitHub Actions, provably
-gh attestation verify irc-serve-1.0.4-linux-amd64.tar.gz --owner tweak-wiki
+gh attestation verify irc-serve-1.0.5-linux-amd64.tar.gz --owner tweak-wiki
 
 ./irc-serve 6667
 ```
@@ -347,11 +348,11 @@ fails the build otherwise). TLS is compiled in — there is no `notls` build.
 Docker (`ghcr.io/tweak-wiki/irc-serve`, distroless, non-root, TLS baked in):
 
 ```sh
-docker pull ghcr.io/tweak-wiki/irc-serve:1.0.4
-docker run -p 6667:6667 -p 6697:6697 ghcr.io/tweak-wiki/irc-serve:1.0.4
+docker pull ghcr.io/tweak-wiki/irc-serve:1.0.5
+docker run -p 6667:6667 -p 6697:6697 ghcr.io/tweak-wiki/irc-serve:1.0.5
 ```
 
-Each release is tagged `latest`, `1.0.4`, `1.0`, and `1`; pre-releases ship
+Each release is tagged `latest`, `1.0.5`, `1.0`, and `1`; pre-releases ship
 only their exact version, never `latest`.
 
 ## Run

@@ -171,11 +171,13 @@ struct burst_shadow;
  * system -- Phase 6 owns that, and it will want a real version/identity
  * surface -- it is the single constant the Phase 3 numerics need.
  *
- * 1.0.4: local MODE -b replies un-inverted (#792: unknown masks 368, known
- * masks echo; the list mutation was always right). No other wire change.
- * Federates only with 1.0.4 -- the FEDERATE handshake still exact-matches,
- * as before. */
-#define IRC_SERVE_VERSION "irc-serve-1.0.4"
+ * 1.0.5: federation correctness batch. Bare remote nicks route (#790),
+ * scoped +o/+v/KICK resolve (#794, #804), fed NICK/QUIT lost their channel
+ * parameter (#789), bursts carry bans (#795), INVITE-to-member is 443
+ * (#796), clean leaves redial fast (#791). Wire-visible: one new S-verb
+ * (SBURSTB), two refined numerics. Federates only with 1.0.5 -- the
+ * FEDERATE handshake still exact-matches, as before. */
+#define IRC_SERVE_VERSION "irc-serve-1.0.5"
 
 /* Issue #173: the federation secret bound. The DOCUMENTED bound lives in
  * federation/link.h (why 128, why refused-not-truncated); this is the same
