@@ -2,7 +2,7 @@
 
 # Project status
 
-Generated `2026-12-09T17:14:21Z` from commit `48c3aaa` by
+Generated `2026-12-10T18:14:13Z` from commit `c941d71` by
 [stats.yml](../../blob/main/.github/workflows/stats.yml).
 
 ## Test suite
