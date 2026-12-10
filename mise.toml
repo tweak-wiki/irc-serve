@@ -1,3 +1,26 @@
 [tools]
 cmake = "3.20"
 # C-only project: CC/CXX are inherited from the environment or CI matrix.
+[tasks.build]
+description = "Configure and build (Release + tests)"
+run = "make build"
+
+[tasks.test]
+description = "Build and run the full suite plus gates"
+run = "make test"
+
+[tasks.benchmark]
+description = "Build and run the benchmarks"
+run = "make benchmark"
+
+[tasks.local-ci]
+description = "Strict flags + full suite, exactly like CI"
+run = "make local-ci"
+
+[tasks.gate]
+description = "3 compilers x Release/Debug x TLS ON/OFF + ASan"
+run = "make gate"
+
+[tasks.clean]
+description = "Remove build directories"
+run = "make clean"
