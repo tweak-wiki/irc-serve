@@ -99,3 +99,24 @@ Signals SHALL stop the loop, never reconfigure it.
 - **WHEN** a peer write fails with EPIPE, or SIGUSR1 arrives
 - **THEN** SIGPIPE is ignored (EPIPE surfaces from the write) and SIGUSR1
   exists only so the `EINTR` path is exercised.
+
+### Requirement: Writer threads
+
+The node SHALL drain writes on writer threads by default and honour an explicit count verbatim, cgroup-aware so a container's limit is honoured.
+
+#### Scenario: Auto default
+- **WHEN** no `--writers` flag is given
+- **THEN** the node drains with auto writer threads: effective CPUs as seen by the process — `sysconf(_SC_NPROCESSORS_ONLN)` limited by cgroup v2 `cpu.max` (quota/period, ceil), v1 `cpu.cfs_quota_us/cfs_period_us`, and `cpuset.cpus.effective` where present — at least 1 — and the startup line reports `writers=<effective>`.
+
+#### Scenario: Exact count
+- **WHEN** `--writers N` is given with N >= 0
+- **THEN** the node drains with exactly N writer threads; N is honoured verbatim and the startup line reports `writers=N`.
+
+#### Scenario: Inline rollback
+- **WHEN** `--writers 0` is given
+- **THEN** the node uses the loop's inline drain (byte-identical to the single-threaded build) and no writer threads are started.
+
+#### Scenario: Docker limit honoured
+- **WHEN** the process runs in a container with a cgroup CPU limit (e.g. `docker run --cpus 2`)
+- **THEN** auto resolves to that limit, not the host's CPU count, so the container does not oversubscribe.
+
