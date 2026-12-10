@@ -8,7 +8,7 @@
   <a href="CMakeLists.txt"><img src="https://img.shields.io/badge/C-C11-00599B.svg" alt="C11"></a>
 </p>
 
-irc-serve is an IRC server where running more than one node is a configuration change, not a rewrite. Nicks are scoped per server (`nick@server`), channels are owned by the node that created them, and nodes resync roster and state over a `SBURST` protocol when links form. Single-threaded by default; `--writers N` moves the write drain onto N threads.
+irc-serve is an IRC server where running more than one node is a configuration change, not a rewrite. Nicks are scoped per server (`nick@server`), channels are owned by the node that created them, and nodes resync roster and state over a `SBURST` protocol when links form. It drains writes on 2 writer threads by default (`--writers 0` selects the single-threaded inline drain).
 
 ## Get started
 
@@ -150,6 +150,20 @@ per-connection join cap (`405`); connections have a flood token bucket
 [docs/SERVER_DESIGN.md](docs/SERVER_DESIGN.md) is the architecture and the
 phase plan. [docs/RFC2812_CONFORMANCE.md](docs/RFC2812_CONFORMANCE.md) lists
 every numeric and what this node does with each one.
+
+## Performance
+
+Measured on loopback on an Apple M4 Mac, 50 clients on one channel:
+
+| Load | `--writers 0` | `--writers 2` (default) |
+|---|---|---|
+| 50 × 40 msgs (100k deliveries) | 5.4M deliveries/sec, all delivered | 1.6M/sec, all delivered |
+| 50 × 200 burst (500k deliveries) | sheds 21/50 readers (queues trip caps) | 1.9M/sec, all delivered |
+
+The inline drain is faster unloaded; threads absorb bursts the loop alone
+must shed. That tradeoff is why 2 is the default: availability first.
+Reproduce with `tests/benchmark/bench_writer_drain.c` (drain oracle) and a
+burst script; per-line parse cost is ~0.3µs (`bench_throughput`).
 
 ## Not implemented, and why
 

@@ -287,15 +287,15 @@ at 2am.
 
 ## Writer threads (`--writers`)
 
-`irc-serve --writers N` moves the write drain off the event loop onto N writer
-threads. **Default `0`**: the loop drains inline, byte-identical to the
-single-threaded build. With N > 0 the loop never calls `send()` on a connection
-a writer owns, and a close handoff keeps the reaper from freeing a buffer a
-writer still holds. `--writers 0` is the rollback; no restart dance, just the
-flag. Spec: `openspec/changes/add-multithreading/specs/threading/spec.md`.
+`irc-serve` drains writes on 2 writer threads unless `--writers 0` selects
+the loop's inline drain. The default flipped because bursts decide it: at
+N=0 a 50-client burst sheds slow readers (their queues trip the cap while
+one thread pumps); at N=2 the same burst delivers everything. The inline
+path is faster unloaded and remains the explicit rollback -- same flag,
+no restart dance. Spec: `openspec/specs/threading/spec.md`.
 
 ```sh
-./build/src/irc-serve 6667 --writers 2   # offload the drain
+./build/src/irc-serve 6667 --writers 0   # inline drain (rollback)
 IRC_WRITERS=4 ctest --test-dir build     # run the suite under 4 writers
 ```
 

@@ -63,6 +63,15 @@
  * purpose, so a compromised node gains nothing that is already somebody's. */
 #define NODE_DEFAULT_USER "nobody"
 
+/* Writer threads when --writers is not given (#809). 2, not 0: the loop's
+ * inline drain is faster on an unloaded node but sheds slow readers under
+ * burst (their queues trip the cap while one thread pumps), while two
+ * writers absorb the same burst without dropping a client. Measured, not
+ * reasoned: 50 clients x 200 burst messages delivers everything at N=2
+ * and drops 21/50 readers at N=0. --writers 0 keeps the inline drain as
+ * the explicit rollback. */
+#define NODE_DEFAULT_WRITERS 2
+
 /* How many --peer options are accepted, and why the limit is here rather than
  * only in the table.
  *

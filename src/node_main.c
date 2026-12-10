@@ -403,8 +403,9 @@ static void usage(FILE *out, const char *argv0)
                  "         does not disable TLS or STARTTLS.\n");
     fprintf(out, "\n");
     fprintf(out, "  --writers N\n"
-                 "         writer threads for the write drain (MT 2.1). Default 0,\n"
-                 "         the single-threaded drain; the only mode so far.\n");
+                 "         writer threads for the write drain. Default 2: the loop\n"
+                 "         queues and writers pump, so a burst is absorbed instead\n"
+                 "         of shed. 0 selects the single-threaded inline drain.\n");
     fprintf(out, "\n");
     fprintf(out, "  --help  print this text and exit\n");
     fprintf(out, "\n");
@@ -1017,9 +1018,10 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
      * is set -- and never the secret itself, which must not appear in `ps`-visible
      * output or in any log this line is copied to. One line, after bind and the
      * drop, so a reader can tell what is running, where, and whether it
-     * federates, without reading the command line. */
-    printf("[observable] startup: version=%s name=%s port=%d secret=%s\n",
-           IRC_SERVE_VERSION, opts->name, bound, secret_state);
+     * federates, without reading the command line. `writers=` names the drain
+     * the loop will use, so a default start is distinguishable from `--writers 0`. */
+    printf("[observable] startup: version=%s name=%s port=%d secret=%s writers=%d\n",
+           IRC_SERVE_VERSION, opts->name, bound, secret_state, opts->writers);
     /* `sasl=` is the startup line's half of "advertise only what you have": a
      * reader comparing two nodes' startup output can tell which one offers
      * authentication without opening either one's credential file. */

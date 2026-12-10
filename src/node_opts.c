@@ -35,6 +35,7 @@ void node_opts_defaults(node_opts_t *o)
     o->user = NODE_DEFAULT_USER;
     o->secret = NODE_DEFAULT_SECRET;
     o->port = NODE_DEFAULT_PORT;
+    o->writers = NODE_DEFAULT_WRITERS;
 }
 
 /* Split `spec` into name, host, port. Returns 0 on success, -1 on a malformed

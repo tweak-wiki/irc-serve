@@ -1,8 +1,8 @@
 /* test_writers_flag.c -- MT 2.1 (#240): --writers N + seam default.
  *
- * Default 0 (single-threaded drain); the seam stores what it is given and
- * clamps negatives to 0. --writers 0 starts a node that serves exactly as
- * before; --help names the flag; a negative value is refused. */
+ * Binary default 2 (threaded drain, #809); the seam stores what it is
+ * given and clamps negatives to 0. --writers 0 starts a node that serves
+ * exactly as before; --help names the flag; a negative value is refused. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,8 +125,26 @@ int main(void)
         w[0] = a0; w[1] = a1; w[2] = a2; w[3] = a3; w[4] = NULL;
         TF_CHECK_MSG(nf_spawn_binary_argv(&n, w) == 0,
                      "a node with --writers 0 did not start");
-        TF_CHECK_MSG(strstr(n.out, "startup: version=") != NULL,
-                     "no startup line: %s", n.out);
+        TF_CHECK_MSG(strstr(n.out, "startup: version=") != NULL &&
+                     strstr(n.out, "writers=0") != NULL,
+                     "no startup line with writers=0: %s", n.out);
+        TF_CHECK_MSG(nf_stop(&n) == 0, "the node did not stop cleanly");
+        nf_free(&n);
+    }
+
+    /* No flag starts threaded (#809): the shipped default is 2. */
+    {
+        nf_node_t n;
+        static char a0[] = "irc-serve";
+        static char a1[] = "0";
+        char *w[3];
+
+        w[0] = a0; w[1] = a1; w[2] = NULL;
+        TF_CHECK_MSG(nf_spawn_binary_argv(&n, w) == 0,
+                     "a node with no --writers did not start");
+        TF_CHECK_MSG(strstr(n.out, "startup: version=") != NULL &&
+                     strstr(n.out, "writers=2") != NULL,
+                     "no startup line with writers=2: %s", n.out);
         TF_CHECK_MSG(nf_stop(&n) == 0, "the node did not stop cleanly");
         nf_free(&n);
     }
