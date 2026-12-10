@@ -403,9 +403,10 @@ static void usage(FILE *out, const char *argv0)
                  "         does not disable TLS or STARTTLS.\n");
     fprintf(out, "\n");
     fprintf(out, "  --writers N\n"
-                 "         writer threads for the write drain. Default 2: the loop\n"
-                 "         queues and writers pump, so a burst is absorbed instead\n"
-                 "         of shed. 0 selects the single-threaded inline drain.\n");
+                 "         writer threads for the write drain (MT 2.1). Default: auto\n"
+                 "         (effective CPUs, cgroup-aware so a container's limit\n"
+                 "         is honoured; 0 selects the single-threaded inline drain,\n"
+                 "         any N is honoured verbatim).\n");
     fprintf(out, "\n");
     fprintf(out, "  --help  print this text and exit\n");
     fprintf(out, "\n");
@@ -1020,8 +1021,9 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
      * drop, so a reader can tell what is running, where, and whether it
      * federates, without reading the command line. `writers=` names the drain
      * the loop will use, so a default start is distinguishable from `--writers 0`. */
+    int startup_writers = (opts->writers < 0) ? node_effective_cpus() : opts->writers;
     printf("[observable] startup: version=%s name=%s port=%d secret=%s writers=%d\n",
-           IRC_SERVE_VERSION, opts->name, bound, secret_state, opts->writers);
+           IRC_SERVE_VERSION, opts->name, bound, secret_state, startup_writers);
     /* `sasl=` is the startup line's half of "advertise only what you have": a
      * reader comparing two nodes' startup output can tell which one offers
      * authentication without opening either one's credential file. */
@@ -1236,10 +1238,14 @@ static int init_base(server_t *srv, const node_opts_t *opts)
      * lines are the contract described at the top of this file, so the trace
      * flag is on for the shipped binary. */
     srv->trace = 1;
+    /* MT: auto writers (default) leverages the full host, cgroup-aware so a
+     * container's limit is honoured. An explicit --writers N is honoured
+     * verbatim, 0 keeps the inline drain. */
+    int effective_writers = (opts->writers < 0) ? node_effective_cpus() : opts->writers;
     /* MT 2.2 (#241): store the count, then start the pool. A start failure
      * refuses startup rather than degrading silently: writers owned the drain
      * from this point on, so a half-started pool is a node that cannot send. */
-    server_set_writer_threads(srv, opts->writers);
+    server_set_writer_threads(srv, effective_writers);
     if (server_writers_start(srv) != 0) {
         fprintf(stderr, "irc-serve: writer pool failed to start\n");
         server_shutdown(srv);

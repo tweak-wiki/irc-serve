@@ -287,9 +287,11 @@ at 2am.
 
 ## Writer threads (`--writers`)
 
-`irc-serve` drains writes on 2 writer threads unless `--writers 0` selects
-the loop's inline drain. The default flipped because bursts decide it: at
-N=0 a 50-client burst sheds slow readers (their queues trip the cap while
+`irc-serve` drains writes on writer threads by default: auto (effective CPUs,
+cgroup-aware so a container's limit is honoured). `--writers 0` selects the
+loop's inline drain and `--writers N` an exact count. Auto exists because
+bursts decide it: at N=0 a 50-client burst sheds slow readers (their queues
+trip the cap while
 one thread pumps); at N=2 the same burst delivers everything. The inline
 path is faster unloaded and remains the explicit rollback -- same flag,
 no restart dance. Spec: `openspec/specs/threading/spec.md`.

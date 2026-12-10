@@ -8,7 +8,7 @@
   <a href="CMakeLists.txt"><img src="https://img.shields.io/badge/C-C11-00599B.svg" alt="C11"></a>
 </p>
 
-irc-serve is an IRC server where running more than one node is a configuration change, not a rewrite. Nicks are scoped per server (`nick@server`), channels are owned by the node that created them, and nodes resync roster and state over a `SBURST` protocol when links form. It drains writes on 2 writer threads by default (`--writers 0` selects the single-threaded inline drain).
+irc-serve is an IRC server where running more than one node is a configuration change, not a rewrite. Nicks are scoped per server (`nick@server`), channels are owned by the node that created them, and nodes resync roster and state over a `SBURST` protocol when links form. It drains writes on writer threads by default (auto — effective CPUs, cgroup-aware; `--writers 0` selects the single-threaded inline drain, `--writers N` an exact count).
 
 ## Get started
 
@@ -155,7 +155,7 @@ every numeric and what this node does with each one.
 
 Measured on loopback on an Apple M4 Mac, 50 clients on one channel:
 
-| Load | `--writers 0` | `--writers 2` (default) |
+| Load | `--writers 0` (inline) | auto (`--writers N` exact) |
 |---|---|---|
 | 50 × 40 msgs (100k deliveries) | 5.4M deliveries/sec, all delivered | 1.6M/sec, all delivered |
 | 50 × 200 burst (500k deliveries) | sheds 21/50 readers (queues trip caps) | 1.9M/sec, all delivered |

@@ -8,7 +8,7 @@ Interface is flags-only: there is no config file, no daemonize, no reload.
 
 One binary, one foreground process, one `poll()` loop plus writer threads.
 Everything the node needs is on the command line; changing anything means
-restarting it. Write drain runs on 2 writer threads unless `--writers 0`
+restarting it. Write drain runs on writer threads by default (auto — effective CPUs, cgroup-aware) unless `--writers 0`
 selects the inline drain (threading spec).
 
 ## Requirements

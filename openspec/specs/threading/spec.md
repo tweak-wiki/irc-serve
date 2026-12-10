@@ -23,7 +23,7 @@ Writer threads SHALL drain write queues and nothing else.
 
 #### Scenario: Default threaded
 - **WHEN** no `--writers` flag is given
-- **THEN** the node drains with 2 writer threads; `--writers 0` selects the
+- **THEN** the node drains with auto writer threads (effective CPUs, cgroup-aware); `--writers 0` selects the
   loop's inline drain explicitly (byte-identical to the single-threaded
   build, and the rollback).
 

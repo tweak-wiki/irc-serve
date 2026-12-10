@@ -1588,7 +1588,7 @@ int server_accept_one(server_t *s);
  * clears the by_fd slot, so a reused descriptor cannot inherit any of it.
  * Unregistered descriptors are ignored, which makes a second call a no-op
  * rather than a double close. */
-void server_close_conn(server_t *s, int fd);
+int server_close_conn(server_t *s, int fd);
 
 /* Queue bytes to a connection through the bound. Returns 0 on success, -1
  * when the append would exceed CONN_WQ_MAX, in which case nothing is buffered
