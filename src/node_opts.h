@@ -63,6 +63,15 @@
  * purpose, so a compromised node gains nothing that is already somebody's. */
 #define NODE_DEFAULT_USER "nobody"
 
+/* Writer threads when --writers is not given: auto (effective CPUs).
+ * 0 keeps the inline drain as the explicit rollback for advanced users
+ * and for environments where threading is unwanted. Auto means the node's
+ * default leverages the full host: effective CPUs as seen by the process,
+ * cgroup-aware so a container's limit is honoured. An operator who wants
+ * an exact count passes --writers N and that N is honoured verbatim. */
+#define NODE_DEFAULT_WRITERS -1 /* sentinel: auto */
+int node_effective_cpus(void);
+
 /* How many --peer options are accepted, and why the limit is here rather than
  * only in the table.
  *

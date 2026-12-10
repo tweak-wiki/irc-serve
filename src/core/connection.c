@@ -61,6 +61,7 @@ conn_t *conn_new(int fd, int kind)
     c->fd = fd;
     c->kind = kind;
     pthread_mutex_init(&c->wq_lock, NULL); /* MT 2.1: only the write queue */
+    atomic_init(&c->wref, 0);
     atomic_store_explicit(&c->state, CONN_REG_PASS, memory_order_release);
     /* Phase 12: the READINESS INTENT a plaintext connection starts with, and
      * the value that makes the loop's poll set for this connection byte-for-byte

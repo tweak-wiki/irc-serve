@@ -128,6 +128,11 @@ int main(void)
     TF_CHECK_MSG(tc_expect(&second, " 001 zoe :Welcome", T_IO_MS) == 0,
                  "the nickname of a client that QUIT was not released: the "
                  "registry still holds it for a connection that is gone");
+    /* Through 376 before close: with threaded writers the welcome burst
+     * drains async; closing after only 001 races the drain and EPIPEs the
+     * rest of the burst into reply_refused. */
+    TF_CHECK_MSG(tc_expect(&second, " 376 ", T_IO_MS) == 0,
+                 "second client never saw end of MOTD");
     tc_close(&second);
 
     /* 2. Every accepted connection was closed exactly once, and nothing was

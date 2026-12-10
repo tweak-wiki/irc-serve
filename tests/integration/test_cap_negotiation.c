@@ -426,6 +426,11 @@ static void test_negotiation(void)
      * as "wait and fail to find it" -- the first one is already there. A count
      * of exactly one is the assertion, and it is the one a re-entrant CAP END
      * would fail. */
+    /* Through 376 before counting: writer threads pump the burst in slices,
+     * so 005 may arrive after 001. The end of the burst is the sync that
+     * makes both counts final. */
+    TF_CHECK_MSG(tc_expect(&c, " 376 ", T_IO_MS) == 0,
+                 "no 376 after CAP END");
     TF_CHECK_MSG(tf_count(tc_buffer(&c), " 001 ") == 1,
                  "expected exactly one 001 for one CAP END, saw %zu",
                  tf_count(tc_buffer(&c), " 001 "));

@@ -240,13 +240,34 @@ int server_accept_one(server_t *s)
     return 1;
 }
 
-void server_close_conn(server_t *s, int fd)
+int server_close_conn(server_t *s, int fd)
 {
     conn_t *c = server_conn(s, fd);
     size_t i;
+    int held_lock = 0;
 
     if (c == NULL) {
-        return; /* unregistered: a second close is a no-op, not a double close */
+        return 0; /* unregistered: a second close is a no-op, not a double close */
+    }
+
+    /* MT: if a writer still holds a ref to this conn (resolved under reg_mu
+     * before the reaper detached), defer the close until the ref drops.
+     * The writer's trylock failure path already armed wq_close_at; this
+     * covers the narrow window where resolve succeeded but trylock had not
+     * yet run. Hold reg_mu from check through detach so the check and the
+     * mutation are atomic w.r.t. the writer's resolve (which also holds
+     * reg_mu). */
+    if (s->writer_threads > 0 && s->reg_started) {
+        pthread_mutex_lock(&s->reg_mu);
+        held_lock = 1;
+        if (atomic_load_explicit(&c->wref, memory_order_acquire) != 0) {
+            pthread_mutex_unlock(&s->reg_mu);
+            if (fd >= 0 && fd < SERVER_FD_TABLE && s->wq_close_at[fd] == 0) {
+                s->wq_close_at[fd] = server_now_ms() + 2000u;
+            }
+            server_writers_kick_conn(s, c);
+            return 0;
+        }
     }
 
     /* THE SESSION WINDOW IS RECORDED HERE AND NOT BELOW, and the position is
@@ -290,8 +311,9 @@ void server_close_conn(server_t *s, int fd)
      * is the mutation writer scans race. Everything after the detach only
      * touches this conn's own teardown (nicks/channels already handled above
      * on the loop thread) and needs no registry lock. */
-    if (s->reg_started) {
+    if (!held_lock && s->reg_started) {
         pthread_mutex_lock(&s->reg_mu);
+        held_lock = 1;
     }
     s->by_fd[fd] = NULL;
     /* #281(b): the bound dies with the holder. Every closer runs through here,
@@ -398,6 +420,7 @@ void server_close_conn(server_t *s, int fd)
     close(fd);
     s->n_closed++;
     conn_free(c);
+    return 1;
 }
 
 int server_queue_quiet(server_t *s, conn_t *c, const char *data, size_t len)
@@ -549,8 +572,14 @@ int server_reap(server_t *s)
             }
             /* The slot zeroing lives in server_close_conn() now (#281(b)), so a
              * non-reaper closer cannot leave a deadline behind either. */
-            server_close_conn(s, fd);
-            closed++;
+            if (server_close_conn(s, fd) != 0) {
+                closed++;
+            } else {
+                /* Deferred due to writer ref: re-arm already done inside close,
+                 * skip this fd for this tick. */
+                i++;
+                continue;
+            }
         } else {
             i++;
         }
