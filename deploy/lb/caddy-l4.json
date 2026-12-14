@@ -1,0 +1,26 @@
+{
+  "apps": {
+    "layer4": {
+      "servers": {
+        "irc": {
+          "listen": [":6667"],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {"dial": "irc-a:6667"},
+                    {"dial": "irc-b:6667"},
+                    {"dial": "irc-c:6667"}
+                  ],
+                  "proxy_protocol": "" 
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

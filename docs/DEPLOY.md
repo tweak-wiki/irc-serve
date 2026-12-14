@@ -5,7 +5,6 @@ as systemd services, deployed by the `Deploy stable + staging` workflow
 (`.github/workflows/deploy.yml`) on the dedicated `tweak-deploy` runners
 (`tweak-deploy-1..4`). CI builds run on the separate `tweak-ci` pool; the two
 never share a runner.
-
 ## Slots
 
 | Slot | Port | Service | Binary |
@@ -22,6 +21,11 @@ files are HAND-MANAGED on the box (reference copies in
 is retired (`ExecStart=/bin/true` on the box); the `staging` workflow
 target fails and points at `fed-staging`.
 
+## Single VIP via L4 load balancer (first-class)
+
+Clients see one `VIP:6667` (e.g. `irc.example.com:6667`) via **L4 stream** `nginx stream{}` / `haproxy mode tcp` / `caddy-l4` from `deploy/lb/` — never `http` `reverse_proxy`. `FEDERATE` peers dial backends direct (`irc-a:6667`, `host-b:6667`, or k8s `irc-serve-0.irc-serve:6667`), never the `VIP`. Listing `VIP:6667` as a `--peer` is a mesh loop and is refused by `scripts/check-vip-not-peer.sh`. See `deploy/lb/README.md` for topology, `least_conn` `proxy_timeout 600s` (IRC idle >300s), TLS passthrough vs terminate, and `TPROXY` zero-code alternative.
+
+Once `LB` `VIP:6667` fronts `irc-a/b/c` on `6667`, start nodes with `--proxy-protocol` if the `LB` is configured to send it (`nginx proxy_protocol on`, `haproxy send-proxy/send-proxy-v2`, `caddy proxy_protocol "v1"`); otherwise keep it off (default fail-closed when off: a `PROXY` prefix is a plain line). Host `+b` bans, `352 WHO`/`353 NAMES` `host-in-names`, and `001` `nick!user@host` then show the real client IP, not the `LB`'s. Without `LB`, keep `--proxy-protocol` off. Compose examples: `docker-compose.yml` (single-host `lb + irc-a/b/c`) and `docker-compose.multi-host.yml` (per-host listing other hosts' DNS, re-resolved on `T7` retry `link.h:88` so a restarted container's new IP heals).
 ## Procedure
 
 0. **Install the unit files once, by hand.** Copy the reference units from
