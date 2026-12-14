@@ -234,6 +234,7 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
             strcmp(arg, "--peer-tls") == 0 || strcmp(arg, "--tls-cert") == 0 ||
             strcmp(arg, "--tls-key") == 0 || strcmp(arg, "--tls-ca") == 0 ||
             strcmp(arg, "--tls-ocsp-staple") == 0 ||
+            strcmp(arg, "--pg-dsn") == 0 ||
             strcmp(arg, "--tls-sts-duration") == 0) {
             if (i + 1 >= argc) {
                 fprintf(stderr, "irc-serve: %s needs a value\n", arg);
@@ -312,6 +313,12 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
             o->sasl_store = value;
         } else if (strcmp(arg, "--account-store") == 0) {
             o->account_store = value;
+        } else if (strcmp(arg, "--pg-dsn") == 0) {
+            if (value[0] == '\0') {
+                fprintf(stderr, "irc-serve: --pg-dsn needs a value\n");
+                return -1;
+            }
+            o->pg_dsn = value;
         } else if (strcmp(arg, "--tls-cert") == 0) {
             o->tls_cert = value;
         } else if (strcmp(arg, "--tls-key") == 0) {
@@ -321,7 +328,6 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
         } else if (strcmp(arg, "--tls-ocsp-staple") == 0) {
             /* EMPTY IS REFUSED rather than treated as "no staple": it is a flag an
              * operator typed and meant, and a node that quietly treated
-             * `--tls-ocsp-staple ""` as absent would staple nothing and print
              * ocsp_staple=none -- which is at least visible, but only after the peer
              * links have already started failing with MISSING_STAPLE. */
             if (value[0] == '\0') {

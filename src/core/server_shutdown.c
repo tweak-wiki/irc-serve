@@ -21,6 +21,7 @@
 #include "federation/link.h"
 #include "federation/nickreg.h"
 #include "tls_backend.h"
+#include "core/pg_backup.h"
 
 void server_shutdown_phase1_say_goodbye(server_t *s)
 {
@@ -313,6 +314,10 @@ void server_shutdown(server_t *s)
     if (s == NULL) {
         return;
     }
+    /* PG outbox: stop off-loop thread before tearing down connections. */
+    pg_backup_stop(s);
+    if (s->pg_dsn) { free(s->pg_dsn); s->pg_dsn = NULL; }
+    s->pg_enabled = 0;
     server_shutdown_phase1_say_goodbye(s);
     server_shutdown_phase2_close(s);
 }

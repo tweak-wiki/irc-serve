@@ -192,6 +192,10 @@ typedef struct {
      * PROXY prefix is a plain line), 1 = on (every inbound TCP connection
      * must start with PROXY v1/v2, parsed at accept before conn_new). */
     int         proxy_protocol;
+    /* PG stale-message backup: DSN for postgres outbox. NULL = off (default,
+     * zero required dep when OFF). When set, a bounded off-loop thread
+     * archives stale/overflow messages. */
+    const char *pg_dsn;
 } node_opts_t;
 
 /* Fill in defaults: with no arguments at all the result is exactly what the

@@ -117,6 +117,7 @@
  * "load a certificate" and nothing else; everything about TLS itself is behind
  * it, which is what keeps the zero-dependency build the default one. */
 #include "tls_backend.h"
+#include "core/pg_backup.h"
 #include "node_opts.h"
 
 /* MT 1.5 (issue #239): the node the loop is driving, so the stop handler can
@@ -176,7 +177,7 @@ static void usage(FILE *out, const char *argv0)
     fprintf(out, "            [--peer NAME,HOST,PORT]... [--peer-tls NAME]...\n");
     fprintf(out, "            [--tls-cert PATH --tls-key PATH] [--tls-ca PATH]\n");
     fprintf(out, "            [--tls-ocsp-staple PATH] [--tls-staple-permissive]\n");
-    fprintf(out, "            [--tls-sts-duration SECONDS] [--writers N] [--proxy-protocol]\n");
+    fprintf(out, "            [--tls-sts-duration SECONDS] [--writers N] [--proxy-protocol] [--pg-dsn DSN]\n");
     fprintf(out, "  port   TCP port to listen on, 0-%d; 0 asks the kernel for\n"
                  "         an ephemeral port and reports which one it chose\n",
             65535);
@@ -405,7 +406,6 @@ static void usage(FILE *out, const char *argv0)
                  "         (effective CPUs, cgroup-aware so a container's limit\n"
                  "         is honoured; 0 selects the single-threaded inline drain,\n"
                  "         any N is honoured verbatim).\n");
-    fprintf(out, "\n");
     fprintf(out, "  --proxy-protocol\n"
                  "         expect HAProxy PROXY protocol v1/v2 on every inbound\n"
                  "         TCP connection (nginx stream proxy_protocol, haproxy\n"
@@ -416,7 +416,18 @@ static void usage(FILE *out, const char *argv0)
                  "         connection before registration, and a VIP never doubles\n"
                  "         as a FEDERATE peer address.\n");
     fprintf(out, "\n");
+    fprintf(out, "  --pg-dsn DSN\n"
+                 "         postgres DSN for the stale-message backup (cold copy\n"
+                 "         only, never authoritative). Off by default; when set\n"
+                 "         a bounded off-loop thread archives stale/undelivered\n"
+                 "         messages (offline nick, WQ overflow, 437 orphan) with\n"
+                 "         an in-memory queue cap 4*CONN_WQ_MAX (~1 MiB, 512\n"
+                 "         messages). Loop never blocks on it; overflow drops\n"
+                 "         oldest and counts n_pg_dropped. DSN is redacted in\n"
+                 "         startup (host only). Zero required dep when off.\n");
+    fprintf(out, "\n");
     fprintf(out, "  --help  print this text and exit\n");
+    fprintf(out, "\n");
     fprintf(out, "A link exists once a peer is configured and establishes when\n"
                  "EITHER side connects, so two nodes that both list each other\n"
                  "as a peer will both dial and neither will accept. Configure\n"
@@ -1024,6 +1035,14 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
             return 1;
         }
     }
+    /* PG stale-message backup: off-loop bounded outbox. OFF by default.
+     * Loop never blocks on it; overflow is counted. */
+    if (opts->pg_dsn != NULL) {
+        if (pg_backup_init(srv, opts->pg_dsn) != 0) {
+            fprintf(stderr, "irc-serve: --pg-dsn %s failed to init; continuing without backup\n",
+                    opts->pg_dsn);
+        }
+    }
 
     /* Read the port back rather than echoing the argument: with port 0 the
      * argument is not the port, and a caller that cannot learn the real one
@@ -1044,8 +1063,24 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
      * the loop will use, so a default start is distinguishable from `--writers 0`. */
     int startup_writers = (opts->writers < 0) ? node_effective_cpus() : opts->writers;
     const char *proxy_state = opts->proxy_protocol ? "on" : "off";
-    printf("[observable] startup: version=%s name=%s port=%d secret=%s writers=%d proxy=%s\n",
-           IRC_SERVE_VERSION, opts->name, bound, secret_state, startup_writers, proxy_state);
+    const char *pg_state = (opts->pg_dsn != NULL) ? "on" : "off";
+    char pg_host[64] = {0};
+    if (opts->pg_dsn != NULL) {
+        const char *at = strrchr(opts->pg_dsn, '@');
+        const char *hs = at ? at + 1 : strstr(opts->pg_dsn, "://");
+        if (hs && !at) hs += 3; else if (!hs) hs = opts->pg_dsn;
+        size_t ii = 0;
+        while (hs[ii] && hs[ii] != ':' && hs[ii] != '/' && hs[ii] != '?' && ii < sizeof pg_host - 1) {
+            pg_host[ii] = hs[ii];
+            ii++;
+        }
+        pg_host[ii] = '\0';
+        if (pg_host[0] == '\0') { strncpy(pg_host, "set", sizeof pg_host - 1); }
+    } else {
+        strncpy(pg_host, "none", sizeof pg_host - 1);
+    }
+    printf("[observable] startup: version=%s name=%s port=%d secret=%s writers=%d proxy=%s pg=%s pg_host=%s\n",
+           IRC_SERVE_VERSION, opts->name, bound, secret_state, startup_writers, proxy_state, pg_state, pg_host);
     /* `sasl=` is the startup line's half of "advertise only what you have": a
      * reader comparing two nodes' startup output can tell which one offers
      * authentication without opening either one's credential file. */

@@ -37,7 +37,6 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
-      start_period: 5s
   lb:
     image: nginx:stable-alpine
     ports: ["6667:6667"]
@@ -54,3 +53,19 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: irc
+      POSTGRES_PASSWORD: irc
+      POSTGRES_DB: irc
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data", "./deploy/pg/migrate.sql:/docker-entrypoint-initdb.d/migrate.sql:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U irc"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    profiles: ["pg"]
+volumes:
+  pgdata:
