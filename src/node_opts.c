@@ -140,6 +140,7 @@ void node_opts_defaults(node_opts_t *o)
     o->secret = NODE_DEFAULT_SECRET;
     o->port = NODE_DEFAULT_PORT;
     o->writers = NODE_DEFAULT_WRITERS;
+    o->proxy_protocol = 0;
 }
 
 /* Split `spec` into name, host, port. Returns 0 on success, -1 on a malformed
@@ -256,7 +257,8 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
             continue;
         } else if (strcmp(arg, "--tls-require") == 0 ||
                    strcmp(arg, "--tls-insecure") == 0 ||
-                   strcmp(arg, "--tls-staple-permissive") == 0) {
+                   strcmp(arg, "--tls-staple-permissive") == 0 ||
+                   strcmp(arg, "--proxy-protocol") == 0) {
             /* FLAGS, and they take no value. Accepting one as `--tls-require=0`
              * is not a thing this parser does for anything else either, and a
              * silently-ignored value on a security flag is the worst outcome
@@ -268,6 +270,8 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
                 o->tls_require = 1;
             } else if (strcmp(arg, "--tls-insecure") == 0) {
                 o->tls_insecure = 1;
+            } else if (strcmp(arg, "--proxy-protocol") == 0) {
+                o->proxy_protocol = 1;
             } else {
                 o->tls_staple_permissive = 1;
             }

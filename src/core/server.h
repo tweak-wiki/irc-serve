@@ -1237,7 +1237,10 @@ struct server {
     int      tls_listen_port;
     int      tls_require;
     uint32_t sts_duration;
-
+    /* LB: PROXY protocol ingress. 0 = off (default, fail-closed when off:
+     * a PROXY prefix is a plain line), 1 = on (every inbound TCP connection
+     * must start with PROXY v1/v2, parsed at accept before conn_new). */
+    int      proxy_protocol;
     /* A handshake that FAILED. The reason is named rather than counted, because
      * the four reasons an operator can act on (wrong CA, expired certificate, name
      * mismatch, no trust anchor configured) have completely different fixes and a

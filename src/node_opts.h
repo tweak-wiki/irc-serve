@@ -188,6 +188,10 @@ typedef struct {
     int         ntls_peers;
     /* MT 2.1 (#240): writer thread count; 0 = single-threaded (only mode yet). */
     int         writers;
+    /* LB: PROXY protocol ingress. 0 = off (default, fail-closed when off: a
+     * PROXY prefix is a plain line), 1 = on (every inbound TCP connection
+     * must start with PROXY v1/v2, parsed at accept before conn_new). */
+    int         proxy_protocol;
 } node_opts_t;
 
 /* Fill in defaults: with no arguments at all the result is exactly what the
