@@ -776,7 +776,7 @@ static int run_node(server_t *srv)
            "resume_chan_gone=%llu resume_chan_taken=%llu resume_held=%zu "
            "burst_refused=%llu burst_abandoned=%llu burst_truncated=%llu "
            "topic_cache_full=%llu sasl_ok=%llu sasl_fail=%llu "
-           "tls_handshake_failed=%llu tls_client_refused=%llu\n",
+           "tls_handshake_failed=%llu tls_client_refused=%llu pg_dropped=%llu\n",
            (unsigned long long)srv->n_ticks, (unsigned long long)srv->n_eintr,
            (unsigned long long)srv->n_accepted, (unsigned long long)srv->n_closed,
            (unsigned long long)srv->n_lines,
@@ -825,7 +825,8 @@ static int run_node(server_t *srv)
            (unsigned long long)srv->n_sasl_ok,
            (unsigned long long)srv->n_sasl_fail,
            (unsigned long long)srv->n_tls_handshake_failed,
-           (unsigned long long)srv->n_tls_client_refused);
+           (unsigned long long)srv->n_tls_client_refused,
+           (unsigned long long)atomic_load_explicit(&srv->n_pg_dropped, memory_order_relaxed));
 
     /* The link table itself, and last, after the counters: 8 asks for "a way to
      * dump peers and their FSM states" and the state is what the counters are
@@ -1132,7 +1133,7 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
         }
         printf("[observable] server initialized: name=%s epoch=%llu peers=%d "
                "secret=%s secret_source=%s sasl=%s accounts=%s tls=%s tls_port=%d "
-               "sts_duration=%u proxy=%s\n",
+               "sts_duration=%u proxy=%s pg=%s pg_host=%s\n",
                opts->name, (unsigned long long)srv->epoch,
                (int)server_link_count(srv),
                secret_state,
@@ -1140,7 +1141,7 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
                account_store_count(srv->sasl_store) > 0u ? "loaded" : "none",
                account_store_count(srv->account_store) > 0u ? "loaded" : "none",
                tls_state, server_tls_port(srv),
-               (unsigned)srv->sts_duration, proxy_state);
+               (unsigned)srv->sts_duration, proxy_state, pg_state, pg_host);
     }
     return 0;
 }
