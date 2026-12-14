@@ -1245,6 +1245,14 @@ struct server {
      * a PROXY prefix is a plain line), 1 = on (every inbound TCP connection
      * must start with PROXY v1/v2, parsed at accept before conn_new). */
     int      proxy_protocol;
+    /* PG stale-message backup: bounded outbox, off-loop thread. OFF by default
+     * (NULL DSN, zero required dep). When --pg-dsn is given the startup
+     * copies it into pg_dsn (owned), sets pg_enabled, and pg thread drains
+     * via libpq async; loop never blocks on it. */
+    int               pg_enabled;
+    char             *pg_dsn; /* owned copy, redacted in startup */
+    atomic_ullong     n_pg_dropped; /* bounded queue overflow */
+    struct pg_outbox *pg; /* opaque, defined in core/pg_backup.c */
     /* A handshake that FAILED. The reason is named rather than counted, because
      * the four reasons an operator can act on (wrong CA, expired certificate, name
      * mismatch, no trust anchor configured) have completely different fixes and a

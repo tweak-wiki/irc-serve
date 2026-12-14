@@ -1,0 +1,71 @@
+services:
+  irc-a:
+    build: .
+    image: ghcr.io/tweak-wiki/irc-serve:dev
+    command: ["--name", "irc.a", "--secret", "testsecret12345678", "--peer", "irc.b,irc-b:6667", "--peer", "irc.c,irc-c:6667"]
+    expose: ["6667", "6697"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/health-check", "127.0.0.1", "6667"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+  irc-b:
+    build: .
+    image: ghcr.io/tweak-wiki/irc-serve:dev
+    command: ["--name", "irc.b", "--secret", "testsecret12345678"]
+    expose: ["6667", "6697"]
+    depends_on:
+      irc-a:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/health-check", "127.0.0.1", "6667"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+  irc-c:
+    build: .
+    image: ghcr.io/tweak-wiki/irc-serve:dev
+    command: ["--name", "irc.c", "--secret", "testsecret12345678"]
+    expose: ["6667", "6697"]
+    depends_on:
+      irc-a:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/health-check", "127.0.0.1", "6667"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+  lb:
+    image: nginx:stable-alpine
+    ports: ["6667:6667"]
+    volumes: ["./deploy/lb/nginx.stream.conf:/etc/nginx/nginx.conf:ro"]
+    depends_on:
+      irc-a:
+        condition: service_healthy
+      irc-b:
+        condition: service_healthy
+      irc-c:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 6667 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: irc
+      POSTGRES_PASSWORD: irc
+      POSTGRES_DB: irc
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data", "./deploy/pg/migrate.sql:/docker-entrypoint-initdb.d/migrate.sql:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U irc"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    profiles: ["pg"]
+volumes:
+  pgdata:

@@ -1,0 +1,20 @@
+# multi-host: each host runs its own compose with other hosts' DNS/IPs (not VIP)
+# Host A (10.0.0.11): irc-a on this host, peers are host-b:6667, host-c:6667
+# Host B (10.0.0.12): irc-b with peers host-a, host-c, etc.
+# Example below is a single logical file for host A; copy and adjust per host.
+services:
+  irc-a:
+    build: .
+    image: ghcr.io/tweak-wiki/irc-serve:dev
+    command: ["--name", "irc.a", "--secret", "testsecret12345678", "--peer", "irc.b,host-b:6667", "--peer", "irc.c,host-c:6667", "--proxy-protocol"]
+    ports: ["6667:6667"]
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/health-check", "127.0.0.1", "6667"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    # cgroup --cpus 2 honoured: writers auto = 2 (node_opts.c:32, cpuset)
