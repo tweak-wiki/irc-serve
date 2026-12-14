@@ -686,6 +686,20 @@ static int resolve_peer(server_t *s, const node_peer_t *peer)
         freeaddrinfo(res);
         return -1;
     }
+    /* LB multi-host HA: remember HOST:PORT for T7 DNS re-resolution. */
+    {
+        server_link_t *pl = server_find_link(s, peer->name);
+        if (pl != NULL) {
+            size_t hl = strlen(peer->host);
+            size_t pll = strlen(peer->port);
+            if (hl < sizeof pl->peer_host) {
+                memcpy(pl->peer_host, peer->host, hl + 1);
+            }
+            if (pll < sizeof pl->peer_port) {
+                memcpy(pl->peer_port, peer->port, pll + 1);
+            }
+        }
+    }
     freeaddrinfo(res);
     return 0;
 }

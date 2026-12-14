@@ -309,7 +309,11 @@ typedef struct server_link {
      * is deliberately no resolution helper anywhere in this file. */
     struct sockaddr_storage addr;
     socklen_t               addrlen;
-
+    /* LB multi-host HA: the original HOST:PORT strings for DNS re-resolution
+     * on T7 retry (compose/k8s service names like irc-a:6667). Filled once at
+     * configure from node_peer_t host/port; empty means no re-resolve. */
+    char                    peer_host[256];
+    char                    peer_port[16];
     /* 1 when this node dialled, 0 when it accepted. Needed because the two
      * directions are not symmetric: the initiator sends the handshake and the
      * burst (4.3), and only the initiator may decide a link is dead and close
