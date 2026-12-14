@@ -5,14 +5,12 @@
  * fed_tick() itself. The FEDERATE exchange sender (fed_queue_federate) is in
  * link_queue.c (TU-40) and is reached through link.h.
  */
-#include "federation/link.h"
-
 #include <errno.h>
+#include <netdb.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 #include "core/connection.h"
 #include "core/poll_loop.h"
 #include "core/transport.h"
@@ -374,6 +372,34 @@ static void fed_dead(server_t *s, server_link_t *link, conn_t *c,
         conn_mark_closing(c);
     }
 }
+/* LB multi-host HA: re-resolve peer HOST:PORT on T7 retry for compose/k8s
+ * service names (irc-a:6667). No new thread, no helper now: getaddrinfo on a
+ * local Docker DNS is sub-ms, and the call is only on the retry tick (not
+ * every poll). On success the link's addr is updated; on failure the old addr
+ * is kept and the dial fails fast, which still costs budget via fed_retry_arm. */
+static void fed_reresolve(server_link_t *link)
+{
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+
+    if (link == NULL || link->peer_host[0] == '\0' || link->peer_port[0] == '\0') {
+        return;
+    }
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    if (getaddrinfo(link->peer_host, link->peer_port, &hints, &res) == 0 && res != NULL) {
+        if (res->ai_addrlen != link->addrlen ||
+            memcmp(&link->addr, res->ai_addr, (size_t)res->ai_addrlen) != 0) {
+            memcpy(&link->addr, res->ai_addr, (size_t)res->ai_addrlen);
+            link->addrlen = (socklen_t)res->ai_addrlen;
+        }
+        freeaddrinfo(res);
+    } else {
+        if (res != NULL) freeaddrinfo(res);
+    }
+}
 
 void fed_tick(server_t *s, uint64_t now_ms)
 {
@@ -543,6 +569,11 @@ void fed_tick(server_t *s, uint64_t now_ms)
                     fed_retry_arm(s, link, now_ms, "TLS_REQUIRED");
                     break;
                 }
+                /* LB multi-host HA: re-resolve DNS for compose/k8s names so a
+                 * restarted container's new IP is picked up on retry. Only on
+                 * the retry tick (not every poll), and only for initiator
+                 * links with a stored HOST:PORT. */
+                fed_reresolve(link);
                 link->created_ms = now_ms;
                 if (server_dial(s, (const struct sockaddr *)&link->addr,
                                 link->addrlen, link->name) == 0) {
