@@ -227,8 +227,6 @@ int server_accept_tls_one(server_t *s)
         }
         break;
     }
-    /* 3.4's explicit FD_SETSIZE check, for the same reason and with the same
-     * consequence as at the plaintext accept site: poll() would silently drop it. */
     if (fd >= FD_SETSIZE) {
         close(fd);
         s->n_rejected_fd++;
@@ -236,35 +234,63 @@ int server_accept_tls_one(server_t *s)
                "transport=tls\n", fd, FD_SETSIZE);
         return SERVER_ACCEPT_REJECTED;
     }
-    if (server_conns_set_nonblocking(fd) != 0) {
-        close(fd);
-        return -1;
-    }
-    c = conn_new(fd, CONN_CLIENT);
-    if (c == NULL) {
-        close(fd);
-        return -1;
-    }
-    server_conns_describe_peer(c, (const struct sockaddr *)&peer);
-    if (server_add_conn(s, c) != 0) {
-        conn_free(c);
-        close(fd);
-        return -1;
-    }
-    if (transport_starttls(c, 1) != 0) {
-        /* The handshake could not even be STARTED, which on this build means the
-         * node's TLS state went away between the listener being bound and this
-         * accept. The connection is closed rather than left in the clear, and the
-         * reason is counted and printed: a node that silently served a plaintext
-         * connection on its TLS port is exactly the failure this whole phase
-         * exists to prevent. */
-        s->n_tls_handshake_failed++;
-        printf("[observable] tls_handshake_failed: fd=%d reason=START_FAILED "
-               "transport=implicit action=CLOSE\n", fd);
-        conn_mark_closing(c);
+    /* LB: PROXY protocol for the TLS listener as well. Same fail-closed
+     * contract as the plaintext path: when s->proxy_protocol == 1 the first
+     * bytes must be PROXY v1/v2 before the TLS ClientHello. */
+    {
+        char proxy_host[128] = {0};
+        int have_proxy = 0;
+        if (s->proxy_protocol) {
+            char tmp[128] = {0};
+            if (server_conns_proxy_consume(fd, tmp, sizeof tmp) != 0) {
+                close(fd);
+                printf("[observable] proxy_rejected: fd=%d reason=missing_or_malform transport=tls\n", fd);
+                return SERVER_ACCEPT_REJECTED;
+            }
+            if (tmp[0] != '\0') {
+                size_t tl = strlen(tmp);
+                if (tl < sizeof proxy_host) {
+                    memcpy(proxy_host, tmp, tl + 1);
+                    have_proxy = 1;
+                }
+            }
+        }
+        if (server_conns_set_nonblocking(fd) != 0) {
+            close(fd);
+            return -1;
+        }
+        c = conn_new(fd, CONN_CLIENT);
+        if (c == NULL) {
+            close(fd);
+            return -1;
+        }
+        server_conns_describe_peer(c, (const struct sockaddr *)&peer);
+        if (have_proxy && proxy_host[0] != '\0') {
+            size_t hl = strlen(proxy_host);
+            if (hl < sizeof c->host) {
+                memcpy(c->host, proxy_host, hl + 1);
+            }
+        }
+        if (server_add_conn(s, c) != 0) {
+            conn_free(c);
+            close(fd);
+            return -1;
+        }
+        if (transport_starttls(c, 1) != 0) {
+            /* The handshake could not even be STARTED, which on this build means the
+             * node's TLS state went away between the listener being bound and this
+             * accept. The connection is closed rather than left in the clear, and the
+             * reason is counted and printed: a node that silently served a plaintext
+             * connection on its TLS port is exactly the failure this whole phase
+             * exists to prevent. */
+            s->n_tls_handshake_failed++;
+            printf("[observable] tls_handshake_failed: fd=%d reason=START_FAILED "
+                   "transport=implicit action=CLOSE\n", fd);
+            conn_mark_closing(c);
+            return 1;
+        }
+        printf("[observable] client_connect: fd=%d host=%s state=REG_PASS "
+               "transport=tls\n", fd, c->host);
         return 1;
     }
-    printf("[observable] client_connect: fd=%d host=%s state=REG_PASS "
-           "transport=tls\n", fd, c->host);
-    return 1;
 }

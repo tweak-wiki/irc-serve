@@ -175,10 +175,8 @@ static void usage(FILE *out, const char *argv0)
     fprintf(out, "            [--sasl-store PATH] [--account-store PATH]\n");
     fprintf(out, "            [--peer NAME,HOST,PORT]... [--peer-tls NAME]...\n");
     fprintf(out, "            [--tls-cert PATH --tls-key PATH] [--tls-ca PATH]\n");
-    fprintf(out, "            [--tls-port PORT] [--tls-require] [--tls-insecure]\n");
     fprintf(out, "            [--tls-ocsp-staple PATH] [--tls-staple-permissive]\n");
-    fprintf(out, "            [--tls-sts-duration SECONDS] [--writers N]\n");
-    fprintf(out, "\n");
+    fprintf(out, "            [--tls-sts-duration SECONDS] [--writers N] [--proxy-protocol]\n");
     fprintf(out, "  port   TCP port to listen on, 0-%d; 0 asks the kernel for\n"
                  "         an ephemeral port and reports which one it chose\n",
             65535);
@@ -403,11 +401,22 @@ static void usage(FILE *out, const char *argv0)
                  "         does not disable TLS or STARTTLS.\n");
     fprintf(out, "\n");
     fprintf(out, "  --writers N\n"
-                 "         writer threads for the write drain (MT 2.1). Default 0,\n"
-                 "         the single-threaded drain; the only mode so far.\n");
+                 "         writer threads for the write drain (MT 2.1). Default: auto\n"
+                 "         (effective CPUs, cgroup-aware so a container's limit\n"
+                 "         is honoured; 0 selects the single-threaded inline drain,\n"
+                 "         any N is honoured verbatim).\n");
+    fprintf(out, "\n");
+    fprintf(out, "  --proxy-protocol\n"
+                 "         expect HAProxy PROXY protocol v1/v2 on every inbound\n"
+                 "         TCP connection (nginx stream proxy_protocol, haproxy\n"
+                 "         send-proxy). When on, the first bytes must be a valid\n"
+                 "         PROXY header and c->host becomes the proxied source;\n"
+                 "         when off (default) a PROXY prefix is a plain IRC line.\n"
+                 "         Fail-closed: a missing or malformed header closes the\n"
+                 "         connection before registration, and a VIP never doubles\n"
+                 "         as a FEDERATE peer address.\n");
     fprintf(out, "\n");
     fprintf(out, "  --help  print this text and exit\n");
-    fprintf(out, "\n");
     fprintf(out, "A link exists once a peer is configured and establishes when\n"
                  "EITHER side connects, so two nodes that both list each other\n"
                  "as a peer will both dial and neither will accept. Configure\n"
@@ -1017,9 +1026,12 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
      * is set -- and never the secret itself, which must not appear in `ps`-visible
      * output or in any log this line is copied to. One line, after bind and the
      * drop, so a reader can tell what is running, where, and whether it
-     * federates, without reading the command line. */
-    printf("[observable] startup: version=%s name=%s port=%d secret=%s\n",
-           IRC_SERVE_VERSION, opts->name, bound, secret_state);
+     * federates, without reading the command line. `writers=` names the drain
+     * the loop will use, so a default start is distinguishable from `--writers 0`. */
+    int startup_writers = (opts->writers < 0) ? node_effective_cpus() : opts->writers;
+    const char *proxy_state = opts->proxy_protocol ? "on" : "off";
+    printf("[observable] startup: version=%s name=%s port=%d secret=%s writers=%d proxy=%s\n",
+           IRC_SERVE_VERSION, opts->name, bound, secret_state, startup_writers, proxy_state);
     /* `sasl=` is the startup line's half of "advertise only what you have": a
      * reader comparing two nodes' startup output can tell which one offers
      * authentication without opening either one's credential file. */
@@ -1071,7 +1083,7 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
         }
         printf("[observable] server initialized: name=%s epoch=%llu peers=%d "
                "secret=%s secret_source=%s sasl=%s accounts=%s tls=%s tls_port=%d "
-               "sts_duration=%u\n",
+               "sts_duration=%u proxy=%s\n",
                opts->name, (unsigned long long)srv->epoch,
                (int)server_link_count(srv),
                secret_state,
@@ -1079,7 +1091,7 @@ static int init_runtime(server_t *srv, node_opts_t *opts)
                account_store_count(srv->sasl_store) > 0u ? "loaded" : "none",
                account_store_count(srv->account_store) > 0u ? "loaded" : "none",
                tls_state, server_tls_port(srv),
-               (unsigned)srv->sts_duration);
+               (unsigned)srv->sts_duration, proxy_state);
     }
     return 0;
 }
@@ -1234,10 +1246,15 @@ static int init_base(server_t *srv, const node_opts_t *opts)
      * lines are the contract described at the top of this file, so the trace
      * flag is on for the shipped binary. */
     srv->trace = 1;
+    srv->proxy_protocol = opts->proxy_protocol;
+    /* MT: auto writers (default) leverages the full host, cgroup-aware so a
+     * container's limit is honoured. An explicit --writers N is honoured
+     * verbatim, 0 keeps the inline drain. */
+    int effective_writers = (opts->writers < 0) ? node_effective_cpus() : opts->writers;
     /* MT 2.2 (#241): store the count, then start the pool. A start failure
      * refuses startup rather than degrading silently: writers owned the drain
      * from this point on, so a half-started pool is a node that cannot send. */
-    server_set_writer_threads(srv, opts->writers);
+    server_set_writer_threads(srv, effective_writers);
     if (server_writers_start(srv) != 0) {
         fprintf(stderr, "irc-serve: writer pool failed to start\n");
         server_shutdown(srv);

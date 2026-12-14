@@ -197,10 +197,12 @@ static void writer_drain_owner(server_t *s, int owner, int n, size_t *drained)
         if (!writer_conn_live(c)) {
             continue;
         }
+        atomic_fetch_add_explicit(&c->wref, 1, memory_order_acquire);
         if (pthread_mutex_trylock(&c->wq_lock) != 0) {
             /* Another writer is pumping this conn, or the reaper is reading
              * its pending: either way it is being handled, and the next pass
              * picks up what is left. */
+            atomic_fetch_sub_explicit(&c->wref, 1, memory_order_release);
             continue;
         }
         if (s->reg_started) {
@@ -208,6 +210,7 @@ static void writer_drain_owner(server_t *s, int owner, int n, size_t *drained)
         }
         writer_pump_conn(s, c, drained);
         pthread_mutex_unlock(&c->wq_lock);
+        atomic_fetch_sub_explicit(&c->wref, 1, memory_order_release);
         if (s->reg_started) {
             pthread_mutex_lock(&s->reg_mu);
         }

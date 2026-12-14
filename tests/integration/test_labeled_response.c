@@ -328,6 +328,14 @@ static void case_multi_line_grouped(void)
                  "the minted reference is %zu bytes, and it must be a non-empty "
                  "reference tag no wider than the bound", strlen(ref));
 
+    /* THE CLOSE FIRST: writer threads pump in slices, so the four numerics
+     * may arrive in more than one read. The close is queued last on the same
+     * connection, so seeing it proves the whole batch is buffered and the
+     * counts below are final. (Item 4 re-asserts its exact shape.) */
+    TF_CHECK_MSG(tc_expect(&a, " BATCH -", T_IO_MS) == 0,
+                 "the grouping batch never closed.\n  a saw: %s",
+                 tc_buffer(&a));
+
     /* 2. EVERY NUMERIC, SAME REFERENCE. */
     (void)snprintf(want, sizeof want, "@batch=%s :" SRV " 31", ref);
     TF_CHECK_MSG(count_since(&a, mark, want) == 4u,

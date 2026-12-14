@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "node_opts.h"
 
@@ -28,6 +29,109 @@ static int parse_port(const char *arg, int *port)
 }
 
 
+int node_effective_cpus(void)
+{
+    long host = sysconf(_SC_NPROCESSORS_ONLN);
+    if (host < 1) {
+        host = 1;
+    }
+    long limit = host;
+
+    /* cgroup v2: /sys/fs/cgroup/cpu.max is "<quota> <period>" or "max <period>".
+     * quota/period is the CPU count, ceiling so a fractional quota still yields
+     * one thread rather than zero. */
+    {
+        FILE *f = fopen("/sys/fs/cgroup/cpu.max", "r");
+        if (f != NULL) {
+            char buf[128];
+            if (fgets(buf, sizeof buf, f) != NULL) {
+                char *a = strtok(buf, " \t\n");
+                char *b = strtok(NULL, " \t\n");
+                if (a != NULL && b != NULL && strcmp(a, "max") != 0) {
+                    long quota = strtol(a, NULL, 10);
+                    long period = strtol(b, NULL, 10);
+                    if (quota > 0 && period > 0) {
+                        long cpus = (quota + period - 1) / period;
+                        if (cpus >= 1 && cpus < limit) {
+                            limit = cpus;
+                        }
+                    }
+                }
+            }
+            fclose(f);
+        }
+    }
+    /* cgroup v1: quota/period pair. */
+    {
+        FILE *qf = fopen("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", "r");
+        FILE *pf = fopen("/sys/fs/cgroup/cpu/cpu.cfs_period_us", "r");
+        if (qf != NULL && pf != NULL) {
+            long quota = -1;
+            long period = -1;
+            if (fscanf(qf, "%ld", &quota) == 1 && fscanf(pf, "%ld", &period) == 1) {
+                if (quota > 0 && period > 0) {
+                    long cpus = (quota + period - 1) / period;
+                    if (cpus >= 1 && cpus < limit) {
+                        limit = cpus;
+                    }
+                }
+            }
+            fclose(qf);
+            fclose(pf);
+        } else {
+            if (qf != NULL) fclose(qf);
+            if (pf != NULL) fclose(pf);
+        }
+    }
+    /* cpuset: count CPUs effectively available. Both v2 (cpuset.cpus.effective)
+     * and v1 (cpuset.cpus) contain comma-separated ranges like "0-3,7,9-11". */
+    {
+        FILE *f = fopen("/sys/fs/cgroup/cpuset.cpus.effective", "r");
+        if (f == NULL) {
+            f = fopen("/sys/fs/cgroup/cpuset/cpuset.cpus", "r");
+        }
+        if (f == NULL) {
+            /* container may have cpuset at /sys/fs/cgroup/cpuset.cpus.effective
+             * without the parent dir, try absolute fallback. */
+            f = fopen("/sys/fs/cgroup/cpuset.cpus.effective", "r");
+        }
+        if (f != NULL) {
+            char buf[1024];
+            if (fgets(buf, sizeof buf, f) != NULL) {
+                long cnt = 0;
+                char *p = buf;
+                while (*p != '\0' && *p != '\n') {
+                    while (*p == ' ' || *p == ',' || *p == '\n') p++;
+                    if (*p == '\0' || *p == '\n') break;
+                    char *end = NULL;
+                    long start = strtol(p, &end, 10);
+                    if (end == p) break;
+                    p = end;
+                    long finish = start;
+                    if (*p == '-') {
+                        p++;
+                        finish = strtol(p, &end, 10);
+                        if (end == p) break;
+                        p = end;
+                    }
+                    if (finish >= start) {
+                        cnt += finish - start + 1;
+                    } else {
+                        cnt += 1;
+                    }
+                }
+                if (cnt >= 1 && cnt < limit) {
+                    limit = cnt;
+                }
+            }
+            fclose(f);
+        }
+    }
+    if (limit < 1) limit = 1;
+    if (limit > host) limit = host;
+    return (int)limit;
+}
+
 void node_opts_defaults(node_opts_t *o)
 {
     memset(o, 0, sizeof *o);
@@ -35,6 +139,8 @@ void node_opts_defaults(node_opts_t *o)
     o->user = NODE_DEFAULT_USER;
     o->secret = NODE_DEFAULT_SECRET;
     o->port = NODE_DEFAULT_PORT;
+    o->writers = NODE_DEFAULT_WRITERS;
+    o->proxy_protocol = 0;
 }
 
 /* Split `spec` into name, host, port. Returns 0 on success, -1 on a malformed
@@ -151,7 +257,8 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
             continue;
         } else if (strcmp(arg, "--tls-require") == 0 ||
                    strcmp(arg, "--tls-insecure") == 0 ||
-                   strcmp(arg, "--tls-staple-permissive") == 0) {
+                   strcmp(arg, "--tls-staple-permissive") == 0 ||
+                   strcmp(arg, "--proxy-protocol") == 0) {
             /* FLAGS, and they take no value. Accepting one as `--tls-require=0`
              * is not a thing this parser does for anything else either, and a
              * silently-ignored value on a security flag is the worst outcome
@@ -163,6 +270,8 @@ int node_parse_args(int argc, char **argv, node_opts_t *o)
                 o->tls_require = 1;
             } else if (strcmp(arg, "--tls-insecure") == 0) {
                 o->tls_insecure = 1;
+            } else if (strcmp(arg, "--proxy-protocol") == 0) {
+                o->proxy_protocol = 1;
             } else {
                 o->tls_staple_permissive = 1;
             }

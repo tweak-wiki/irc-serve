@@ -6,8 +6,6 @@
  */
 #include "core/server_conns.h"
 
-#include "core/server.h"
-
 #include <errno.h>
 #include <fcntl.h>
 #include <arpa/inet.h>
@@ -15,9 +13,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
-
 #include "core/account.h"
 #include "core/channel.h"
 #include "core/message.h"
@@ -64,6 +63,185 @@ void server_conns_describe_peer(conn_t *c, const struct sockaddr *sa)
     if (strlen(text) < sizeof c->host) {
         memcpy(c->host, text, strlen(text) + 1u);
     }
+}
+
+/* LB: PROXY protocol v1/v2 at accept. Parsed only when s->proxy_protocol == 1,
+ * before conn_new, fail-closed. Returns 0 on success (and consumes the header),
+ * -1 on missing/malform/timeout (caller closes fd). On success with TCP4/TCP6,
+ * out_host is filled with the proxied source IP; on UNKNOWN it is left empty
+ * (caller keeps getpeername host). Never blocks the loop beyond 2s per-accept. */
+int server_conns_proxy_consume(int fd, char *out_host, size_t hostcap)
+{
+    static const unsigned char v2sig[12] = {
+        0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A
+    };
+    struct timeval tv;
+    fd_set rfds;
+    unsigned char peek[512];
+    ssize_t n;
+    size_t header_len = 0;
+
+    if (out_host != NULL && hostcap > 0) {
+        out_host[0] = '\0';
+    }
+    /* Wait up to 2s for the first bytes. No SA_RESTART concerns here: accept
+     * path is outside poll(), per-accept only, so a bounded stall is the
+     * intended fail-closed rather than a tick loss. */
+    tv.tv_sec = 2;
+    tv.tv_usec = 0;
+    FD_ZERO(&rfds);
+    FD_SET(fd, &rfds);
+    if (select(fd + 1, &rfds, NULL, NULL, &tv) <= 0) {
+        return -1; /* timeout or error */
+    }
+    n = recv(fd, (char *)peek, sizeof peek, MSG_PEEK);
+    if (n <= 0) {
+        return -1;
+    }
+    /* v2 binary */
+    if ((size_t)n >= 12 && memcmp(peek, v2sig, 12) == 0) {
+        uint16_t len;
+        size_t total;
+        unsigned char ver_cmd;
+        unsigned char fam;
+
+        if ((size_t)n < 16) {
+            /* need at least signature+ver+fam+len */
+            return -1;
+        }
+        ver_cmd = peek[12];
+        fam = peek[13];
+        len = (uint16_t)(((uint16_t)peek[14] << 8) | (uint16_t)peek[15]);
+        total = 16u + (size_t)len;
+        if (total > sizeof peek || (size_t)n < total) {
+            return -1;
+        }
+        if ((ver_cmd & 0xF0) != 0x20 || (ver_cmd & 0x0F) != 0x01) {
+            /* LOCAL command (0x20) means no proxy info; treat as success
+             * with no host override, still consume. */
+            if ((ver_cmd & 0x0F) == 0x00) {
+                header_len = total;
+                goto consume;
+            }
+            return -1;
+        }
+        if (fam == 0x11 && len >= 12u) {
+            /* TCP4: 4+4+2+2 */
+            struct in_addr src;
+            memcpy(&src, peek + 16, 4);
+            if (out_host != NULL) {
+                if (inet_ntop(AF_INET, &src, out_host, (socklen_t)hostcap) == NULL) {
+                    return -1;
+                }
+            }
+        } else if (fam == 0x21 && len >= 36u) {
+            struct in6_addr src6;
+            memcpy(&src6, peek + 16, 16);
+            if (out_host != NULL) {
+                if (inet_ntop(AF_INET6, &src6, out_host, (socklen_t)hostcap) == NULL) {
+                    return -1;
+                }
+            }
+        } else if (fam == 0x00 && len == 0u) {
+            /* UNKNOWN, no host */
+        } else if ((fam >> 4) == 0x01 || (fam >> 4) == 0x02) {
+            /* TCP/UDP without enough len or UDP not supported; still fail-closed
+             * rather than silent fallback, so operator notices. */
+            return -1;
+        } else {
+            /* UNKNOWN family */
+        }
+        header_len = total;
+    } else if ((size_t)n >= 6 && memcmp(peek, "PROXY ", 6) == 0) {
+        /* v1 text: search CRLF within peek */
+        size_t i;
+        size_t eol = 0;
+        for (i = 5; i + 1 < (size_t)n; i++) {
+            if (peek[i] == '\r' && peek[i + 1] == '\n') {
+                eol = i;
+                break;
+            }
+        }
+        if (eol == 0) {
+            return -1; /* no CRLF yet -> need more than 512 or malform */
+        }
+        header_len = eol + 2;
+        if (header_len > 107u) {
+            return -1; /* v1 max inclusive */
+        }
+        /* Parse tokens: PROXY <proto> <src> <dst> <sport> <dport> */
+        {
+            char line[108];
+            char proto[16] = {0};
+            char src[64] = {0};
+            char dst[64] = {0};
+            char sport[16] = {0};
+            char dport[16] = {0};
+            int fields;
+
+            if (header_len > sizeof line) {
+                return -1;
+            }
+            memcpy(line, peek, header_len);
+            line[header_len] = '\0';
+            /* Trim CRLF for sscanf */
+            if (header_len >= 2) {
+                line[header_len - 2] = '\0';
+            }
+            fields = sscanf(line, "PROXY %15s %63s %63s %15s %15s",
+                            proto, src, dst, sport, dport);
+            if (fields == 1 && strcmp(proto, "UNKNOWN") == 0) {
+                /* no host override */
+            } else if (fields == 5 && strcmp(proto, "TCP4") == 0) {
+                struct in_addr a;
+                if (inet_pton(AF_INET, src, &a) != 1) {
+                    return -1;
+                }
+                if (inet_pton(AF_INET, dst, &a) != 1) {
+                    return -1;
+                }
+                if (out_host != NULL) {
+                    size_t sl = strlen(src);
+                    if (sl >= hostcap) return -1;
+                    memcpy(out_host, src, sl + 1);
+                }
+            } else if (fields == 5 && strcmp(proto, "TCP6") == 0) {
+                struct in6_addr a6;
+                if (inet_pton(AF_INET6, src, &a6) != 1) {
+                    return -1;
+                }
+                if (inet_pton(AF_INET6, dst, &a6) != 1) {
+                    return -1;
+                }
+                if (out_host != NULL) {
+                    size_t sl = strlen(src);
+                    if (sl >= hostcap) return -1;
+                    memcpy(out_host, src, sl + 1);
+                }
+            } else if (fields == 1 && strcmp(proto, "UNKNOWN") == 0) {
+                /* ok */
+            } else {
+                return -1;
+            }
+        }
+    } else {
+        /* Not PROXY at all -> fail-closed when flag on */
+        return -1;
+    }
+consume:
+    {
+        unsigned char sink[512];
+        size_t to_consume = header_len;
+        while (to_consume > 0) {
+            size_t chunk = to_consume > sizeof sink ? sizeof sink : to_consume;
+            ssize_t r = recv(fd, (char *)sink, chunk, 0);
+            if (r <= 0) {
+                return -1;
+            }
+            to_consume -= (size_t)r;
+        }
+    }
+    return 0;
 }
 /* ---------------------------------------------------------------------------
  * The fd-indexed connection registry
@@ -137,7 +315,8 @@ int server_accept_one(server_t *s)
     socklen_t peerlen = sizeof peer;
     conn_t *c;
     int fd;
-
+    char proxy_host[128] = {0};
+    int have_proxy_host = 0;
     if (s == NULL || s->listen_fd < 0) {
         return -1;
     }
@@ -174,6 +353,24 @@ int server_accept_one(server_t *s)
         printf("[observable] accept_rejected: fd=%d reason=fd_ge_fdsize limit=%d\n",
                fd, FD_SETSIZE);
         return SERVER_ACCEPT_REJECTED;
+    }
+    /* LB: PROXY protocol. When s->proxy_protocol == 1 every inbound TCP
+     * connection must start with PROXY v1/v2, parsed here before any TLS
+     * check or registration. Fail-closed: missing/malform/timeout closes. */
+    if (s->proxy_protocol) {
+        char tmp[128] = {0};
+        if (server_conns_proxy_consume(fd, tmp, sizeof tmp) != 0) {
+            close(fd);
+            printf("[observable] proxy_rejected: fd=%d reason=missing_or_malform\n", fd);
+            return SERVER_ACCEPT_REJECTED;
+        }
+        if (tmp[0] != '\0') {
+            size_t tl = strlen(tmp);
+            if (tl < sizeof proxy_host) {
+                memcpy(proxy_host, tmp, tl + 1);
+                have_proxy_host = 1;
+            }
+        }
     }
 
     /* ------------------------------------------------------------------------
@@ -230,6 +427,12 @@ int server_accept_one(server_t *s)
         return -1;
     }
     server_conns_describe_peer(c, (const struct sockaddr *)&peer);
+    if (have_proxy_host && proxy_host[0] != '\0') {
+        size_t hl = strlen(proxy_host);
+        if (hl < sizeof c->host) {
+            memcpy(c->host, proxy_host, hl + 1);
+        }
+    }
     if (server_add_conn(s, c) != 0) {
         conn_free(c);
         close(fd);
@@ -240,13 +443,34 @@ int server_accept_one(server_t *s)
     return 1;
 }
 
-void server_close_conn(server_t *s, int fd)
+int server_close_conn(server_t *s, int fd)
 {
     conn_t *c = server_conn(s, fd);
     size_t i;
+    int held_lock = 0;
 
     if (c == NULL) {
-        return; /* unregistered: a second close is a no-op, not a double close */
+        return 0; /* unregistered: a second close is a no-op, not a double close */
+    }
+
+    /* MT: if a writer still holds a ref to this conn (resolved under reg_mu
+     * before the reaper detached), defer the close until the ref drops.
+     * The writer's trylock failure path already armed wq_close_at; this
+     * covers the narrow window where resolve succeeded but trylock had not
+     * yet run. Hold reg_mu from check through detach so the check and the
+     * mutation are atomic w.r.t. the writer's resolve (which also holds
+     * reg_mu). */
+    if (s->writer_threads > 0 && s->reg_started) {
+        pthread_mutex_lock(&s->reg_mu);
+        held_lock = 1;
+        if (atomic_load_explicit(&c->wref, memory_order_acquire) != 0) {
+            pthread_mutex_unlock(&s->reg_mu);
+            if (fd >= 0 && fd < SERVER_FD_TABLE && s->wq_close_at[fd] == 0) {
+                s->wq_close_at[fd] = server_now_ms() + 2000u;
+            }
+            server_writers_kick_conn(s, c);
+            return 0;
+        }
     }
 
     /* THE SESSION WINDOW IS RECORDED HERE AND NOT BELOW, and the position is
@@ -290,8 +514,9 @@ void server_close_conn(server_t *s, int fd)
      * is the mutation writer scans race. Everything after the detach only
      * touches this conn's own teardown (nicks/channels already handled above
      * on the loop thread) and needs no registry lock. */
-    if (s->reg_started) {
+    if (!held_lock && s->reg_started) {
         pthread_mutex_lock(&s->reg_mu);
+        held_lock = 1;
     }
     s->by_fd[fd] = NULL;
     /* #281(b): the bound dies with the holder. Every closer runs through here,
@@ -398,6 +623,7 @@ void server_close_conn(server_t *s, int fd)
     close(fd);
     s->n_closed++;
     conn_free(c);
+    return 1;
 }
 
 int server_queue_quiet(server_t *s, conn_t *c, const char *data, size_t len)
@@ -549,8 +775,14 @@ int server_reap(server_t *s)
             }
             /* The slot zeroing lives in server_close_conn() now (#281(b)), so a
              * non-reaper closer cannot leave a deadline behind either. */
-            server_close_conn(s, fd);
-            closed++;
+            if (server_close_conn(s, fd) != 0) {
+                closed++;
+            } else {
+                /* Deferred due to writer ref: re-arm already done inside close,
+                 * skip this fd for this tick. */
+                i++;
+                continue;
+            }
         } else {
             i++;
         }

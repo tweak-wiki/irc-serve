@@ -159,6 +159,11 @@ static void register_caps(test_client_t *c, int port, const char *nick,
         TF_CHECK_MSG(tc_send(c, "CAP END") == 0, "%s CAP END send failed", nick);
     }
     TF_CHECK_MSG(tc_expect(c, " 001 ", T_IO_MS) == 0, "%s never registered", nick);
+    /* Through 376, not just 001: writer threads pump the registration burst
+     * in slices, so 002..376 may arrive after 001. A mark taken here must
+     * see none of them. */
+    TF_CHECK_MSG(tc_expect(c, " 376 ", T_IO_MS) == 0,
+                 "%s never saw end of MOTD", nick);
 }
 
 /* ---------------------------------------------------------------------------

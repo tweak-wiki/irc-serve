@@ -89,7 +89,11 @@ static void register_as(test_client_t *c, int port, const char *nick,
     (void)snprintf(line, sizeof line, "USER %s 0 * :%s Example", user, user);
     TF_CHECK_MSG(tc_send(c, line) == 0, "tc_send(USER) failed");
     TF_CHECK_MSG(tc_expect(c, " 001 ", T_IO_MS) == 0,
-                 "no 001 for nick=%s user=%s", nick, user);}
+                 "no 001 for nick=%s user=%s", nick, user);
+    /* Through 376 before returning: welcome burst drains async with
+     * threaded writers; caller may close immediately after. */
+    TF_CHECK_MSG(tc_expect(c, " 376 ", T_IO_MS) == 0,
+                 "no 376 for nick=%s", nick);}
 
 int main(void)
 {

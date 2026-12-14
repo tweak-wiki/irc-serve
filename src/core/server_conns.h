@@ -19,5 +19,6 @@
  * precedent) because leaving server.c's file-statics meant global linkage. */
 int server_conns_set_nonblocking(int fd);
 void server_conns_describe_peer(conn_t *c, const struct sockaddr *sa);
-
+/* LB: PROXY protocol consume at accept. 0 success (header consumed), -1 fail. */
+int server_conns_proxy_consume(int fd, char *out_host, size_t hostcap);
 #endif /* IRC_CORE_SERVER_CONNS_H */

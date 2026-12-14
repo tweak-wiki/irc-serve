@@ -1237,7 +1237,10 @@ struct server {
     int      tls_listen_port;
     int      tls_require;
     uint32_t sts_duration;
-
+    /* LB: PROXY protocol ingress. 0 = off (default, fail-closed when off:
+     * a PROXY prefix is a plain line), 1 = on (every inbound TCP connection
+     * must start with PROXY v1/v2, parsed at accept before conn_new). */
+    int      proxy_protocol;
     /* A handshake that FAILED. The reason is named rather than counted, because
      * the four reasons an operator can act on (wrong CA, expired certificate, name
      * mismatch, no trust anchor configured) have completely different fixes and a
@@ -1588,7 +1591,7 @@ int server_accept_one(server_t *s);
  * clears the by_fd slot, so a reused descriptor cannot inherit any of it.
  * Unregistered descriptors are ignored, which makes a second call a no-op
  * rather than a double close. */
-void server_close_conn(server_t *s, int fd);
+int server_close_conn(server_t *s, int fd);
 
 /* Queue bytes to a connection through the bound. Returns 0 on success, -1
  * when the append would exceed CONN_WQ_MAX, in which case nothing is buffered

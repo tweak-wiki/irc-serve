@@ -1202,6 +1202,7 @@ typedef struct conn {
     * its PART. After the handoff group so that group's layout pinning is
     * untouched. */
     int         quit_announced;
+    atomic_int  wref;
 } conn_t;
 
 /* Allocate a zeroed connection for `fd` (state CONN_REG_PASS, kind `kind`,

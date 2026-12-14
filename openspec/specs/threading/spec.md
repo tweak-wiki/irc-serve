@@ -21,9 +21,11 @@ Writer threads SHALL drain write queues and nothing else.
 - **THEN** a writer thread performs the `send()`/`SSL_write()` calls, and the
   loop thread never calls `send()` on that connection while a writer owns it.
 
-#### Scenario: Default unchanged
-- **WHEN** `--writers 0` (the default)
-- **THEN** the loop thread drains inline — byte-identical behavior to today.
+#### Scenario: Default threaded
+- **WHEN** no `--writers` flag is given
+- **THEN** the node drains with auto writer threads: effective CPUs as defined in the usage spec (host `NPROCESSORS_ONLN` limited by cgroup `cpu.max`/`cpu.cfs_quota`/`cpuset`, at least 1); `writers=<effective>` is reported on the startup line; `--writers 0` selects the
+  loop's inline drain explicitly (byte-identical to the single-threaded
+  build, and the rollback) and `--writers N` (N>0) is honoured verbatim.
 
 ### Requirement: Ordered delivery per connection
 

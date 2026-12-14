@@ -63,6 +63,15 @@
  * purpose, so a compromised node gains nothing that is already somebody's. */
 #define NODE_DEFAULT_USER "nobody"
 
+/* Writer threads when --writers is not given: auto (effective CPUs).
+ * 0 keeps the inline drain as the explicit rollback for advanced users
+ * and for environments where threading is unwanted. Auto means the node's
+ * default leverages the full host: effective CPUs as seen by the process,
+ * cgroup-aware so a container's limit is honoured. An operator who wants
+ * an exact count passes --writers N and that N is honoured verbatim. */
+#define NODE_DEFAULT_WRITERS -1 /* sentinel: auto */
+int node_effective_cpus(void);
+
 /* How many --peer options are accepted, and why the limit is here rather than
  * only in the table.
  *
@@ -179,6 +188,10 @@ typedef struct {
     int         ntls_peers;
     /* MT 2.1 (#240): writer thread count; 0 = single-threaded (only mode yet). */
     int         writers;
+    /* LB: PROXY protocol ingress. 0 = off (default, fail-closed when off: a
+     * PROXY prefix is a plain line), 1 = on (every inbound TCP connection
+     * must start with PROXY v1/v2, parsed at accept before conn_new). */
+    int         proxy_protocol;
 } node_opts_t;
 
 /* Fill in defaults: with no arguments at all the result is exactly what the
