@@ -156,6 +156,9 @@ add_library(irc_core STATIC
   # out of server.c. The lifecycle, clock, tick and msg-id counter live in
   # core/server_lifecycle.c now; this file holds the teardown.
   core/server_shutdown.c
+  # PG stale-message backup: bounded off-loop outbox, cold copy only.
+  # OFF by default (NULL DSN) so zero-dependency builds stay clean.
+  core/pg_backup.c
   # #543: the lifecycle (server_init plus the msgid seed helpers), the clock
   # (server_now_ms), the tick (server_tick) and the msg-id counter
   # (server_next_msg_id) split out of server.c. All four stay declared in
