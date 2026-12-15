@@ -1806,7 +1806,21 @@ static void probe_sasl_authcid(nf_node_t *node)
         expect_bad = (m <= 0x1fu || m == 0x7fu) ? 1u : 0u;
         (void)snprintf(want, sizeof want, "authcid_len=1 authcid_bad_bytes=%u",
                        expect_bad);
-        TF_CHECK_MSG(log_line_has(node->out, log_mark, "[observable] sasl:", want) == 1,
+        /* Flake: 64K pipe on tweak-ci with writers=32 + sanitizer can still
+         * hold the sasl line in the child's stdio or kernel pipe after one
+         * pump. Wait up to 1s for it to appear instead of failing on the
+         * first pump. */
+        {
+            int found = 0;
+            for (int tries = 0; tries < 200; tries++) {
+                if (log_line_has(node->out, log_mark, "[observable] sasl:", want) == 1) {
+                    found = 1;
+                    break;
+                }
+                pump_node(node, &c);
+                usleep(5000);
+            }
+            TF_CHECK_MSG(found == 1,
                      "the node did not report measuring a ONE-BYTE authcid on the "
                      "SASL rejection path (marker 0x%02x). Either the probe never "
                      "reached the site -- which would mean the two-message "
@@ -1815,6 +1829,7 @@ static void probe_sasl_authcid(nf_node_t *node)
                      "probe exists to catch. The whole-buffer scan would also "
                      "find the byte, but it would not say WHICH site put it "
                      "there.\n  node said: %s", m, node->out + log_mark);
+        }
         reached++;
         g_stateful_reached++;
 
