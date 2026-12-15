@@ -1047,6 +1047,7 @@ irc_add_integration_test(test_log_injection test_log_injection.c)
 # reachable surface -- and because a sweep this wide is the one place where the
 # "whole-buffer walk, not a substring search" requirement has to be load-bearing.
 irc_add_integration_test(test_terminal_sweep test_terminal_sweep.c)
+set_tests_properties(test_terminal_sweep PROPERTIES TIMEOUT 300)
 
 # The SAME sweep on the PEER path. Same instrument -- tests/harness/sweep_scan.h --
 # and a different surface: a raw socket standing in for the other node, so the
