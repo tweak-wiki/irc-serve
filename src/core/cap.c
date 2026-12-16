@@ -1007,7 +1007,7 @@ static void cap_do_req(server_t *s, conn_t *c, const message_t *m)
     char refused[CAP_LS_MAX];
     size_t gn = 0;
     int n;
-
+    int i;
     granted[0] = '\0';
     refused[0] = '\0';
     if (arg == NULL) {
@@ -1030,30 +1030,54 @@ static void cap_do_req(server_t *s, conn_t *c, const message_t *m)
      * is always refused per spec ("Clients MUST NOT request this
      * capability"), checked before availability so the refusal is the same
      * with or without a certificate. */
-    for (int i = 0; i < n; i++) {
+    for (i = 0; i < n; i++) {
         if (strcasecmp(names[i], CAP_STS) == 0 ||
             cap_known(names[i]) == 0 || cap_available(s, c, names[i]) == 0) {
             char full[CAP_LS_MAX];
             size_t off = 0;
             full[0] = '\0';
             for (int j = 0; j < n; j++) {
-                off += cap_append_name(full, sizeof full, off, names[j]);
+                size_t want = ((off != 0u) ? 1u : 0u) + strlen(names[j]);
+                size_t got = cap_append_name(full, sizeof full, off, names[j]);
+                if (got != want) {
+                    full[0] = '\0';
+                    cap_reply(s, c, "NAK", "");
+                    printf("[observable] cap: fd=%d sub=REQ reason=too_long\n", c->fd);
+                    granted[0] = '\0';
+                    gn = 0;
+                    refused[0] = '\0';
+                    goto logged;
+                }
+                off += got;
             }
-            cap_reply(s, c, "NAK", full);
-            granted[0] = '\0';
-            gn = 0;
-            memcpy(refused, full, off + 1);
-            goto logged;
         }
     }
-    for (int i = 0; i < n; i++) {
+    for (i = 0; i < n; i++) {
         for (size_t k = 0; k < k_ncaps; k++) {
             if (strcasecmp(k_caps[k].name, names[i]) == 0) {
                 c->caps |= k_caps[k].bit;
                 break;
             }
         }
-        gn += cap_append_name(granted, sizeof granted, gn, names[i]);
+        {
+            size_t want = ((gn != 0u) ? 1u : 0u) + strlen(names[i]);
+            size_t got = cap_append_name(granted, sizeof granted, gn, names[i]);
+            if (got != want) {
+                granted[0] = '\0';
+                cap_reply(s, c, "NAK", "");
+                printf("[observable] cap: fd=%d sub=REQ reason=too_long\n", c->fd);
+                /* undo caps already set for this REQ */
+                for (int r = 0; r < n; r++) {
+                    for (size_t kk = 0; kk < k_ncaps; kk++) {
+                        if (strcasecmp(k_caps[kk].name, names[r]) == 0) {
+                            c->caps &= ~k_caps[kk].bit;
+                        }
+                    }
+                }
+                goto logged;
+            }
+            gn += got;
+        }
     }
     cap_reply(s, c, "ACK", granted);
 logged:;
