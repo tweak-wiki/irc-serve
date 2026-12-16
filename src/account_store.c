@@ -132,8 +132,8 @@ void account_store_free(account_store_t *store)
      * -- sasl_framework.c carried the identical pass for its own table -- and
      * it is the sole copy now that there is one table (#538). */
     {
-        volatile char *p = (volatile char *)store->rec;
-        const size_t n = sizeof store->rec;
+        volatile char *p = (volatile char *)store;
+        const size_t n = sizeof *store;
         size_t i = 0;
 
         while (i < n) {
@@ -266,10 +266,12 @@ int account_store_add(account_store_t *store, const char *name,
     }
     if (at == store->n) {
         if (store->n >= (size_t)ACCOUNT_MAX_RECORDS) {
+            account_wipe(salt, sizeof salt);
             return -1;
         }
         store->n++;
     }
+    account_wipe(&store->rec[at], sizeof store->rec[at]);
     memcpy(store->rec[at].name, name, nlen + 1u);
     memcpy(store->rec[at].salt, salt, ACCOUNT_SALT_LEN);
     account_hash_password(store->rec[at].salt, password, store->rec[at].phash);
@@ -458,13 +460,23 @@ account_store_t *account_store_load(const char *path)
          * fgets only returns short on newline or EOF, so a full buffer
          * means the line did not fit, trailing newline or not. */
         if (n == sizeof line - 1u && line[n - 1u] != '\n') {
-            printf("[observable] account_store: state=REFUSED path=%s "
-                   "reason=line_too_long remedy=write-tmp+fsync+rename\n",
-                   path);
-            account_wipe(line, sizeof line);
-            account_store_free(store);
-            (void)fclose(f);
-            return NULL;
+            int nxt = fgetc(f);
+            if (nxt != EOF) {
+                if (nxt == '\n') {
+                    /* 511-byte record followed by '\n' exactly fills the
+                     * content limit; the newline was not in the buffer but
+                     * the record is still valid. Consume it. */
+                } else {
+                    (void)ungetc(nxt, f);
+                    printf("[observable] account_store: state=REFUSED path=%s "
+                           "reason=line_too_long remedy=write-tmp+fsync+rename\n",
+                           path);
+                    account_wipe(line, sizeof line);
+                    account_store_free(store);
+                    (void)fclose(f);
+                    return NULL;
+                }
+            }
         }
         while (*p == ' ' || *p == '\t') {
             p++;
@@ -472,7 +484,7 @@ account_store_t *account_store_load(const char *path)
         if (*p == '\0' || *p == '\n' || *p == '#') {
             continue; /* blank line or comment */
         }
-        if (store_parse_line(store, p) != 0) {
+        if (store_parse_line(store, line) != 0) {
             printf("[observable] account_store: state=REFUSED path=%s "
                    "reason=malformed_record remedy=write-tmp+fsync+rename\n",
                    path);
