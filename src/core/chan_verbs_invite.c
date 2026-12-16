@@ -124,6 +124,10 @@ void handle_invite(server_t *s, conn_t *c, const message_t *m)
     if (ch == NULL) {
         return;
     }
+    /* stateful=1 is load-bearing: it is what guarantees CHAN_VERDICT_OK
+     * here implies origin-self (see authority_ok()). With stateful=0 a
+     * linked cache would also return OK and the CHAN_MEMBER_OP check
+     * below would trust a possibly-stale cached +o. Do not change. */
     verdict = authority_ok(s, c, ch, "INVITE", 1);
     if (verdict == CHAN_VERDICT_REFUSED) {
         return; /* 437 already sent; nothing has been touched */
@@ -212,9 +216,10 @@ void handle_invite(server_t *s, conn_t *c, const message_t *m)
         }
     }
     if (conn_hostmask(c, prefix, sizeof prefix) == 0) {
+        printf("[observable] chan_invite_refused: channel=%s nick=%s "
+               "reason=hostmask_unrenderable\n", ch->name, c->nick);
         return;
     }
-
     /* The channel is the ONLY parameter after the target: 3.1's target is
      * prepended by the fan-out, and the client's own shape is
      * `INVITE <target> [:<channel>]`. The invitee is never already on the
