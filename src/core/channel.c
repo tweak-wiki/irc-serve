@@ -534,12 +534,14 @@ int chan_server_add(chan_t *ch, const char *name)
             return 0;
         }
     }
+    if (ch->nservers >= (size_t)CHAN_MAX_MEMBER_SERVERS) {
+        return -1;
+    }
     if (ch->nservers == ch->scap) {
         size_t want = (ch->scap == 0) ? 4u : ch->scap * 2u;
         struct chan_server *grown;
-        /* Same guard as chan_remote_add: peer-reported names must not grow the set past CHAN_MAX_MEMBER_SERVERS. */
-        if (ch->nservers >= (size_t)CHAN_MAX_MEMBER_SERVERS) {
-            return -1;
+        if (want > (size_t)CHAN_MAX_MEMBER_SERVERS) {
+            want = (size_t)CHAN_MAX_MEMBER_SERVERS;
         }
         grown =
             (struct chan_server *)realloc(ch->servers, want * sizeof *grown);
@@ -682,37 +684,38 @@ int chan_remote_add(chan_t *ch, const char *server, const char *member_server,
          * SJOIN carrying no server, because a caller that knows nothing says so
          * and must not silently clear what a burst established -- a stale holder
          * is a fact this node can still act on, a cleared one is not. */
+        char tmp_server[sizeof seen->member_server] = {0};
+        char tmp_account[sizeof seen->account] = {0};
+        int need_server = (member_server != NULL && member_server[0] != '\0');
+        int need_account = (account != NULL && account[0] != '\0');
+        if (need_server) {
+            if (!copy_bounded(tmp_server, sizeof tmp_server, member_server)) {
+                return -1;
+            }
+        }
+        if (need_account) {
+            const char *want = (account[0] == '*') ? "" : account;
+            if (!copy_bounded(tmp_account, sizeof tmp_account, want)) {
+                return -1;
+            }
+        }
+        if (need_server) {
+            memcpy(seen->member_server, tmp_server, sizeof seen->member_server);
+        }
+        if (need_account) {
+            memcpy(seen->account, tmp_account, sizeof seen->account);
+        }
         seen->flags = flags;
-        /* The copies are checked: a refusal returns -1 rather than keeping a
-         * truncated prefix the peer will never be asked about again.
-         * Unreachable through the validation above, which bounds both values
-         * to their fields. */
-        if (member_server != NULL && member_server[0] != '\0') {
-            if (!copy_bounded(seen->member_server, sizeof seen->member_server,
-                              member_server)) {
-                return -1;
-            }
-        }
-        /* THE ACCOUNT IS OVERWRITTEN ON A REPEAT WHEN IT IS GIVEN, AND NOT
-         * CLEARED when it is not, which is `member_server`'s rule rather than
-         * `host`'s. A peer's re-assertion is allowed to correct a stale account --
-         * a user who changed accounts is now a fact this node should hold -- while
-         * a peer that says nothing must not clear what a burst established, since a
-         * cleared account is a member this node can no longer describe. */
-        if (account != NULL && account[0] != '\0') {
-            if (!copy_bounded(seen->account, sizeof seen->account,
-                              (account[0] == '*') ? "" : account)) {
-                return -1;
-            }
-        }
         return 0;
+    }
+    if (ch->nremotes >= (size_t)CHAN_MAX_REMOTE_MEMBERS) {
+        return -1;
     }
     if (ch->nremotes == ch->rcap) {
         size_t want = (ch->rcap == 0) ? 4u : ch->rcap * 2u;
         chan_remote_t *grown;
-
-        if (ch->nremotes >= (size_t)CHAN_MAX_REMOTE_MEMBERS) {
-            return -1;
+        if (want > (size_t)CHAN_MAX_REMOTE_MEMBERS) {
+            want = (size_t)CHAN_MAX_REMOTE_MEMBERS;
         }
         grown = (chan_remote_t *)realloc(ch->remotes, want * sizeof *grown);
         if (grown == NULL) {
@@ -891,7 +894,9 @@ int chan_remote_rename(chan_t *ch, const char *server, const char *old_nick,
          * refused at join time is refused here too -- and it cannot be, because
          * valid_nick() bounds it above, which is why the return value is dropped
          * rather than propagated. */
-        (void)snprintf(ch->remotes[i].nick, sizeof ch->remotes[i].nick, "%s", new_nick);
+        if (!copy_bounded(ch->remotes[i].nick, sizeof ch->remotes[i].nick, new_nick)) {
+            return -1;
+        }
         return 1;
     }
     return 0;
@@ -1340,6 +1345,7 @@ void chan_conn_gone(server_t *s, conn_t *c)
         * the PART below. */
         if (c->quit_announced != 0) {
             member_drop(ch, c);
+            c->chans[i] = NULL;
             (void)chan_dispose_if_empty(s, ch);
             continue;
         }
@@ -1349,6 +1355,7 @@ void chan_conn_gone(server_t *s, conn_t *c)
          * a hangup has none, so there is nothing to pass and inventing one
          * would put a word on the wire the client never wrote. */
         chan_member_leave(s, ch, c, 0, NULL);
+        c->chans[i] = NULL;
         (void)chan_dispose_if_empty(s, ch);
     }
     c->nchans = 0; /* conn_free() releases the array; the count goes with it */
