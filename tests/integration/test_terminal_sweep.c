@@ -1717,11 +1717,11 @@ static size_t sw_plain_payload(unsigned char marker, unsigned char *buf,
  * fails on that site rather than somewhere else. */
 static void probe_sasl_authcid(nf_node_t *node)
 {
-    const char *nick = "ss01";
     int reached = 0;
     int planned = 0;
 
     for (unsigned m = 0x00u; m <= 0xffu; m++) {
+        char nick[32];
         test_client_t c;
         unsigned char payload[8];
         char b64[64];
@@ -1738,6 +1738,7 @@ static void probe_sasl_authcid(nf_node_t *node)
         }
         planned++;
         g_stateful_planned++;
+        (void)snprintf(nick, sizeof nick, "ss%02x", m);
         plen = sw_plain_payload((unsigned char)m, payload, sizeof payload);
         TF_CHECK_MSG(plen == 5u, "the PLAIN payload builder produced %lu bytes",
                      (unsigned long)plen);
