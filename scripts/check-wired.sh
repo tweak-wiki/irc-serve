@@ -30,10 +30,14 @@ root=$(cd -- "$here/.." && pwd)
 #   never run standalone; its single-definition rule is enforced below.
 # setup-self-hosted-runner.sh: one-off runner provisioning; documented in
 #   docs/DEVELOPMENT.md, never runs in CI by design.
+# check-vip-not-peer.sh: LB VIP vs peer check, run manually and in future gate;
+#   allowlisted until wired to gate.sh.
+# check-compose.sh: compose config check, run manually; allowlisted until wired.
 is_allowlisted() {
     case "$1" in
         strip-c-comments.awk|gen-rollback-table.py|build-debian-package.sh|\
-        merge-train.sh|teeth.sh|setup-self-hosted-runner.sh|gate-lib.sh) return 0 ;;
+        merge-train.sh|teeth.sh|setup-self-hosted-runner.sh|gate-lib.sh|\
+        check-vip-not-peer.sh|check-compose.sh) return 0 ;;
         *) return 1 ;;
     esac
 }
