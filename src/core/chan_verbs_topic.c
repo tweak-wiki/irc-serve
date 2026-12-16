@@ -141,11 +141,11 @@ void handle_topic(server_t *s, conn_t *c, const message_t *m)
                 (void)send_line(s, c, prefix, "TOPIC", echo, 2);
             }
             printf("[observable] chan_topic_forward: channel=%s nick=%s in_len=%zu "
-                   "kept_len=%zu forwarded=1 reason=CONTROL_BYTES\n",
-                   ch->name, c->nick, in_len, kept);
+                   "kept_len=%zu forwarded=1 reason=%s\n",
+                   ch->name, c->nick, in_len, kept,
+                   (kept != in_len) ? "CONTROL_BYTES" : "NONE");
         }
         send_topic(s, c, ch);
-        return;
     }
 
     /* The write. chan_set_topic() still checks the bound itself, and the check

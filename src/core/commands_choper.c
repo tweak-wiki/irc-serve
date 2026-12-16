@@ -100,10 +100,9 @@ void handle_choper(server_t *s, conn_t *c, const message_t *m)
                "target_bad_bytes=%zu reason=NO_OPER_FLAGS oper=0 pass_seen=%llu\n",
                c->nick, shown, strlen(m->params[0]),
                conn_text_bad_count(m->params[0]),
-               (unsigned long long)s->n_pass_seen);
+                (unsigned long long)s->n_pass_seen); /* loop-thread only, see server.h MT 2.2 */
     }
 }
-
 /* KILL, refused. RFC 2812 3.7.1 gates KILL on an IRC operator, and this node
  * has none (see the file comment), so every KILL from a client is 481. No
  * arity check: the answer does not depend on the parameters. */
