@@ -54,6 +54,11 @@ void handle_names(server_t *s, conn_t *c, const message_t *m)
         return;
     }
     if (m->nparams > 0) {
+        if (strlen(m->params[0]) > (size_t)CHAN_MAX_NAME) {
+            (void)reply(s, c, "403", (const char *const[]){ m->params[0] }, 1,
+                        "No such channel");
+            return;
+        }
         char canonical[CHAN_MAX_NAME + 1];
         chan_t *ch;
 
